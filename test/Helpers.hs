@@ -14,6 +14,7 @@ import Test.HUnit hiding (Label)
 import Test.Hspec
 import qualified Control.Foldl as Foldl
 import qualified Data.List.NonEmpty as NonEmpty
+import qualified Data.Map as Map
 import qualified Data.Sequence as Seq
 import qualified Data.Text as Text
 import qualified Hadolint.Process
@@ -171,4 +172,18 @@ assertFormatterXML format failures expectation = do
         NonEmpty.fromList [ Result "<string>" mempty (Seq.fromList failures) ]
   (cap, _) <- capture
                 (write [] [format] ?noColor (Just "<string>") results)
-  XML.parseLBS_ XML.def (BSC.pack cap) `shouldBe` expectation
+  dropClock (XML.parseLBS_ XML.def (BSC.pack cap)) `shouldBe` dropClock expectation
+  where
+    -- The JUnit root element carries the wall-clock time of the run in its
+    -- id and name. The expectation is built from the time the spec started,
+    -- so the two differ whenever a second boundary falls in between.
+    dropClock doc@XML.Document {XML.documentRoot = root}
+      | format == JUnit =
+          doc
+            { XML.documentRoot =
+                root
+                  { XML.elementAttributes =
+                      Map.delete "id" (Map.delete "name" (XML.elementAttributes root))
+                  }
+            }
+      | otherwise = doc
