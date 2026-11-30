@@ -7,22 +7,25 @@ import Hadolint.Shell qualified as Shell
 import Hadolint.Utils qualified as Utils
 import Language.Docker.Syntax
 
-data Acc
-  = Acc
-      { lastFrom :: BaseImage,
-        dockerClean :: Bool,
-        stages :: Map.Map Text.Text Linenumber,
-        forgets :: Map.Map Linenumber BaseImage
-      }
-  | Empty
+data Acc = Acc
+  { lastFrom :: BaseImage,
+    dockerClean :: Bool,
+    stages :: Map.Map Text.Text Linenumber,
+    forgets :: Map.Map Linenumber BaseImage
+  }
   deriving (Eq, Show)
+
+-- | The state before the first FROM: a placeholder base image and nothing
+-- remembered.
+emptyAcc :: Acc
+emptyAcc = Acc emptyImage True mempty mempty
 
 rule :: Rule Shell.ParsedShell
 rule = dl3009 <> onbuild dl3009
 {-# INLINEABLE rule #-}
 
 dl3009 :: Rule Shell.ParsedShell
-dl3009 = veryCustomRule check (emptyState Empty) markFailures
+dl3009 = veryCustomRule check (emptyState emptyAcc) markFailures
   where
     code = "DL3009"
     severity = DLInfoC
@@ -42,8 +45,7 @@ dl3009 = veryCustomRule check (emptyState Empty) markFailures
     check _ st _ = st
 
     -- Convert the final state into failures
-    markFailures (State fails Empty) = fails
-    markFailures (State _ Acc {..}) = forgets |> Map.foldMapWithKey mapFail
+    markFailures (State fails Acc {..}) = fails <> (forgets |> Map.foldMapWithKey mapFail)
       where
         mapFail line from
           | from == lastFrom = pure CheckFailure {..}
@@ -56,14 +58,11 @@ dl3009 = veryCustomRule check (emptyState Empty) markFailures
 
 rememberStage :: Linenumber -> BaseImage -> Acc -> Acc
 rememberStage line from@BaseImage {image = Image _ als} (Acc _ _ stages o) = Acc from True (Map.insert als line stages) o
-rememberStage line from@BaseImage {image = Image _ als} Empty = Acc from True (Map.singleton als line) Map.empty
 
 rememberLine :: Linenumber -> Acc -> Acc
 rememberLine line (Acc from clean stages o) = Acc from clean stages (Map.insert line from o)
-rememberLine line Empty = Acc emptyImage True mempty (Map.singleton line emptyImage)
 
 rememberDockerClean :: Acc -> Acc
-rememberDockerClean Empty = Acc emptyImage False mempty mempty
 rememberDockerClean (Acc from _ stages forget) = Acc from False stages forget
 
 forgotToCleanup :: Shell.ParsedShell -> Bool

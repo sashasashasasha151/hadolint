@@ -40,11 +40,11 @@ hWrite ::
   f (Result s e) ->
   Bool ->
   IO ()
-hWrite handle results color = mapM_ writeResult results
+hWrite handle results nocolor = mapM_ writeResult results
   where
     writeResult Result {fileName, errors, checks} = writeErrors errors >> writeChecks fileName checks
     writeErrors = mapM_ (hPutStrLn handle . formatError)
-    writeChecks fileName = mapM_ (hPutStrLn handle . Text.unpack . formatCheck color fileName)
+    writeChecks fileName = mapM_ (hPutStrLn handle . Text.unpack . formatCheck nocolor fileName)
 
 colorizedSeverity :: DLSeverity -> Text.Text
 colorizedSeverity s =
@@ -53,4 +53,4 @@ colorizedSeverity s =
     DLWarningC -> formatWith [bold, yellow] $ severityText s
     DLInfoC -> formatWith [green] $ severityText s
     DLStyleC -> formatWith [cyan] $ severityText s
-    _ -> severityText s
+    DLIgnoreC -> severityText s

@@ -30,8 +30,8 @@ lintIO ::
   NonEmpty.NonEmpty FilePath ->
   IO (NonEmpty.NonEmpty (Format.Result Text DockerfileError))
 lintIO config dFiles = do
-  parsedFiles <- mapM parseFile (NonEmpty.toList dFiles)
-  return $ NonEmpty.fromList (lint config parsedFiles)
+  parsedFiles <- traverse parseFile dFiles
+  return $ lint config parsedFiles
   where
     parseFile :: String -> IO (Text, Either Error Dockerfile)
     parseFile "-" = do
@@ -41,20 +41,23 @@ lintIO config dFiles = do
       res <- Docker.parseFile s
       return (Text.pack s, res)
 
+-- | Lints every parsed file. The result has the same shape as the input (one
+-- result per file, in the same order), which is what lets 'lintIO' return a
+-- 'NonEmpty.NonEmpty' without a partial conversion.
 lint ::
+  Traversable t =>
   Configuration ->
-  [(Text, Either Error Dockerfile)] ->
-  [Format.Result Text DockerfileError]
+  t (Text, Either Error Dockerfile) ->
+  t (Format.Result Text DockerfileError)
 lint config parsedFiles = gather results `Parallel.using` parallelRun
   where
     gather = fmap (uncurry Format.toResult)
     results =
-      [ ( name,
-          fmap (analyze config) parseResult
-        )
-        | (name, parseResult) <- parsedFiles
-      ]
-    parallelRun = Parallel.parList Parallel.rseq
+      fmap
+        (\(name, parseResult) -> (name, fmap (analyze config) parseResult))
+        parsedFiles
+    -- 'Parallel.parList' is 'Parallel.parTraversable' specialised to lists.
+    parallelRun = Parallel.parTraversable Parallel.rseq
 
 analyze :: Configuration -> Dockerfile -> Failures
 analyze config dockerfile = fixer process

@@ -7,13 +7,11 @@ import qualified Hadolint.Shell as Shell
 import qualified Hadolint.Utils as Utils
 import Language.Docker.Syntax
 
-data Acc
-  = Acc
-      { current :: BaseImage,
-        active :: Map.Map Text.Text Linenumber,
-        inactive :: Map.Map Linenumber BaseImage
-      }
-  | Empty
+data Acc = Acc
+  { current :: BaseImage,
+    active :: Map.Map Text.Text Linenumber,
+    inactive :: Map.Map Linenumber BaseImage
+  }
   deriving (Show)
 
 rule :: Rule Shell.ParsedShell
@@ -21,7 +19,7 @@ rule = dl3060 <> onbuild dl3060
 {-# INLINEABLE rule #-}
 
 dl3060 :: Rule Shell.ParsedShell
-dl3060 = veryCustomRule check (emptyState Empty) markFailures
+dl3060 = veryCustomRule check (emptyState (Acc scratch mempty mempty)) markFailures
   where
     code = "DL3060"
     severity = DLInfoC
@@ -44,8 +42,7 @@ dl3060 = veryCustomRule check (emptyState Empty) markFailures
 
     -- Produce failures from the final state Acc
     markFailures :: State Acc -> Failures
-    markFailures (State fails Empty) = fails
-    markFailures (State _ Acc {..}) = inactive |> Map.foldMapWithKey mapFail
+    markFailures (State fails Acc {..}) = fails <> (inactive |> Map.foldMapWithKey mapFail)
       where
         mapFail line from
           | from == current = pure CheckFailure {..}
@@ -55,13 +52,10 @@ dl3060 = veryCustomRule check (emptyState Empty) markFailures
 {-# INLINEABLE dl3060 #-}
 
 rememberStage :: Linenumber -> BaseImage -> Acc -> Acc
-rememberStage line stage@BaseImage {image = Image _ als} Empty =
-  Acc stage (Map.singleton als line) Map.empty
 rememberStage line stage@BaseImage {image = Image _ als} (Acc _ stages o) =
   Acc stage (Map.insert als line stages) o
 
 rememberLine :: Linenumber -> Acc -> Acc
-rememberLine line Empty = Acc scratch mempty (Map.singleton line scratch)
 rememberLine line (Acc from stages o) = Acc from stages (Map.insert line from o)
 
 yarnInstall :: Shell.Command -> Bool
@@ -79,7 +73,7 @@ isCleanBeforeInstall args =
     _ -> False
 
 -- | This is needed as placeholder when no FROM statement has yet been
--- encountered.
+-- encountered: the initial state is @Acc scratch mempty mempty@.
 scratch :: BaseImage
 scratch =
   ( BaseImage

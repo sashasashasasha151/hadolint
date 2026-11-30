@@ -6,13 +6,12 @@ import Data.Text.Read qualified as Read
 import Hadolint.Rule
 import Language.Docker.Syntax
 
-data Acc
-  = Acc {count :: Int, names :: Set.Set Text.Text}
-  | Empty
+-- | How many stages have been seen so far, and their aliases.
+data Acc = Acc {count :: Int, names :: Set.Set Text.Text}
   deriving (Eq)
 
 rule :: Rule args
-rule = customRule check (emptyState Empty)
+rule = customRule check (emptyState Acc {count = 0, names = Set.empty})
   where
     code = "DL3022"
     severity = DLWarningC
@@ -31,17 +30,13 @@ rule = customRule check (emptyState Empty)
 {-# INLINEABLE rule #-}
 
 incAndAddName :: Text.Text -> Acc -> Acc
-incAndAddName s Empty = Acc {count = 1, names = Set.singleton s}
 incAndAddName s Acc {count, names} = Acc {count = count + 1, names = Set.insert s names}
 
 incCount :: Acc -> Acc
-incCount Empty = Acc {count = 1, names = Set.empty}
 incCount Acc {count, names} = Acc {count = count + 1, names = names}
 
 isMember :: Text.Text -> Acc -> Bool
-isMember _ Empty = False
 isMember s Acc {names} = Set.member s names
 
 nameCount :: Acc -> Int
-nameCount Empty = 0
 nameCount Acc {count} = count

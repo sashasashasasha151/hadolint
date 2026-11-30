@@ -1,3 +1,5 @@
+{-# LANGUAGE ApplicativeDo #-}
+
 module Hadolint.Config.Commandline
   ( CommandlineConfig (..),
     parseCommandline
@@ -16,7 +18,8 @@ import Hadolint.Rule
   ( LabelName,
     LabelType,
     readEitherLabelType,
-    readEitherSeverity
+    readEitherSeverity,
+    severityNames
   )
 import Options.Applicative
   ( Parser,
@@ -94,22 +97,26 @@ parseCommandline =
             )
         )
 
-    parseConfiguration =
-      PartialConfiguration
-        <$> parseNoFail
-        <*> parseNoColor
-        <*> parseVerbose
-        <*> parseOutputFormat
-        <*> parseErrorList
-        <*> parseWarningList
-        <*> parseInfoList
-        <*> parseStyleList
-        <*> parseIgnoreList
-        <*> parseAllowedRegistries
-        <*> parseLabelSchema
-        <*> parseStrictlabels
-        <*> parseDisableIgnorePragma
-        <*> parseFailureThreshold
+    -- Each parser is bound to the field it fills, so two parsers of the same
+    -- type cannot end up in each other's field. The statements are
+    -- independent, so ApplicativeDo turns this into the usual '<*>' chain, in
+    -- the same order (which is also the order of the options in --help).
+    parseConfiguration = do
+      partialNoFail <- parseNoFail
+      partialNoColor <- parseNoColor
+      partialVerbose <- parseVerbose
+      partialFormats <- parseOutputFormat
+      partialErrorRules <- parseErrorList
+      partialWarningRules <- parseWarningList
+      partialInfoRules <- parseInfoList
+      partialStyleRules <- parseStyleList
+      partialIgnoreRules <- parseIgnoreList
+      partialAllowedRegistries <- parseAllowedRegistries
+      partialLabelSchema <- parseLabelSchema
+      partialStrictLabels <- parseStrictlabels
+      partialDisableIgnorePragma <- parseDisableIgnorePragma
+      partialFailureThreshold <- parseFailureThreshold
+      pure PartialConfiguration {..}
 
     -- All optional flags with boolean value must not have a default value. The
     -- optional parser then converts it to Nothing.
@@ -152,6 +159,7 @@ parseCommandline =
                 "The output format for the results [tty | json | checkstyle |\
                 \ codeclimate | gitlab_codeclimate | gnu | codacy | sonarqube |\
                 \ sarif | junit] (default: tty)"
+              -- Hand-written, and missing "gnu": see INVARIANTS.md, B7.
               <> completeWith
                   [ "tty",
                     "json",
@@ -264,14 +272,7 @@ parseCommandline =
                 \ to or above THRESHOLD are violated. Accepted values: [error\
                 \ | warning | info | style | ignore | none] (default: info)"
               <> metavar "THRESHOLD"
-              <> completeWith
-                  [ "error",
-                    "warning",
-                    "info",
-                    "style",
-                    "ignore",
-                    "none"
-                  ]
+              <> completeWith (map (unpack . fst) severityNames)
           )
 
 
