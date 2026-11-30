@@ -1,6 +1,7 @@
 module Hadolint.Lint
   ( lintIO,
     lint,
+    lintNonEmpty,
     analyze,
     TrustedRegistry,
   )
@@ -30,8 +31,8 @@ lintIO ::
   NonEmpty.NonEmpty FilePath ->
   IO (NonEmpty.NonEmpty (Format.Result Text DockerfileError))
 lintIO config dFiles = do
-  parsedFiles <- mapM parseFile (NonEmpty.toList dFiles)
-  return $ NonEmpty.fromList (lint config parsedFiles)
+  parsedFiles <- mapM parseFile dFiles
+  return $ lintNonEmpty config parsedFiles
   where
     parseFile :: String -> IO (Text, Either Error Dockerfile)
     parseFile "-" = do
@@ -45,16 +46,30 @@ lint ::
   Configuration ->
   [(Text, Either Error Dockerfile)] ->
   [Format.Result Text DockerfileError]
-lint config parsedFiles = gather results `Parallel.using` parallelRun
+lint config parsedFiles = lintTraversable Parallel.parList config parsedFiles
+
+-- | Like 'lint', but statically guarantees one result per input file, so the
+-- result is non-empty whenever the input is.
+lintNonEmpty ::
+  Configuration ->
+  NonEmpty.NonEmpty (Text, Either Error Dockerfile) ->
+  NonEmpty.NonEmpty (Format.Result Text DockerfileError)
+lintNonEmpty = lintTraversable Parallel.parTraversable
+
+lintTraversable ::
+  Functor t =>
+  (Parallel.Strategy (Format.Result Text DockerfileError) -> Parallel.Strategy (t (Format.Result Text DockerfileError))) ->
+  Configuration ->
+  t (Text, Either Error Dockerfile) ->
+  t (Format.Result Text DockerfileError)
+lintTraversable parallel config parsedFiles = results `Parallel.using` parallel Parallel.rseq
   where
-    gather = fmap (uncurry Format.toResult)
     results =
-      [ ( name,
-          fmap (analyze config) parseResult
+      fmap
+        ( \(name, parseResult) ->
+            Format.toResult name (fmap (analyze config) parseResult)
         )
-        | (name, parseResult) <- parsedFiles
-      ]
-    parallelRun = Parallel.parList Parallel.rseq
+        parsedFiles
 
 analyze :: Configuration -> Dockerfile -> Failures
 analyze config dockerfile = fixer process

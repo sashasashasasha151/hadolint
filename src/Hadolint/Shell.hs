@@ -1,4 +1,53 @@
-module Hadolint.Shell where
+module Hadolint.Shell
+  ( CmdPart (..),
+    Command (..),
+    -- The constructor is deliberately not exported: 'parseShell' is the only
+    -- way to build a 'ParsedShell', which guarantees that 'presentCommands'
+    -- was derived from 'parsed', which was derived from 'original'.
+    ParsedShell,
+    original,
+    parsed,
+    presentCommands,
+    ShellOpts (..),
+    defaultShellOpts,
+    addVars,
+    setShell,
+    shellcheck,
+    nonPosixShells,
+    shellBasename,
+    hasUnsupportedShebang,
+    parseShell,
+    findCommandsInResult,
+    extractTokensWith,
+    findPipes,
+    hasPipes,
+    allCommands,
+    noCommands,
+    anyCommands,
+    findCommandIndex,
+    findCommandNames,
+    cmdHasArgs,
+    cmdsHaveArgs,
+    cmdHasAllArgs,
+    cmdsHaveAllArgs,
+    isRecursiveRemoval,
+    cmdHasPrefixArg,
+    extractAllArgs,
+    simplify,
+    getArgs,
+    getAllFlags,
+    getArgsNoFlags,
+    hasFlag,
+    countFlag,
+    hasAnyFlag,
+    hasArg,
+    dropFlagArg,
+    getFlagArg,
+    usingProgram,
+    isPipInstall,
+  )
+where
+
 
 import Control.Monad.Writer (Writer, execWriter, tell)
 import Data.Functor.Identity (runIdentity)
@@ -294,7 +343,7 @@ dropFlagArg flagsToDrop Command {name, arguments, flags} = Command name filtered
   where
     idsToDrop =
       Set.fromList
-        [getValueId fId arguments | CmdPart f fId <- flags, f `elem` flagsToDrop, not (hasInlineValue fId)]
+        [vId | CmdPart f fId <- flags, f `elem` flagsToDrop, not (hasInlineValue fId), Just vId <- [getValueId fId arguments]]
     hasInlineValue fId = or ["=" `Text.isInfixOf` a | CmdPart a aId <- arguments, aId == fId]
     filteredArgs = [arg | arg@(CmdPart _ aId) <- arguments, not (aId `Set.member` idsToDrop)]
 
@@ -304,11 +353,15 @@ dropFlagArg flagsToDrop Command {name, arguments, flags} = Command name filtered
 getFlagArg :: Text.Text -> Command -> [Text.Text]
 getFlagArg flag Command {arguments, flags} = extractArgs
   where
-    idsToGet = Set.fromList [getValueId fId arguments | CmdPart f fId <- flags, f == flag]
+    idsToGet = Set.fromList [vId | CmdPart f fId <- flags, f == flag, Just vId <- [getValueId fId arguments]]
     extractArgs = [arg | (CmdPart arg aId) <- arguments, aId `Set.member` idsToGet]
 
-getValueId :: Int -> [CmdPart] -> Int
-getValueId fId flags = foldl min (maxBound :: Int) $ filter (> fId) $ map partId flags
+-- | The id of the first argument after the given flag id, if there is one.
+getValueId :: Int -> [CmdPart] -> Maybe Int
+getValueId fId flags =
+  case filter (> fId) (map partId flags) of
+    [] -> Nothing
+    ids -> Just (minimum ids)
 
 -- | Check if a command contains a program call in the Run instruction
 usingProgram :: Text.Text -> ParsedShell -> Bool
