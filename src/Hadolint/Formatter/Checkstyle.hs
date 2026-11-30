@@ -10,6 +10,7 @@ import Hadolint.Formatter.Format
   ( Result (..),
     errorBundlePretty,
     errorPosition,
+    reportedFileName,
     severityText,
   )
 import Hadolint.Rule (CheckFailure (..), DLSeverity (..), RuleCode (..))
@@ -74,8 +75,7 @@ toFile result filePathInReport =
       elementNodes = renderNodes result
     }
   where
-    filepath = if null filePathInReport then filename result else getFilePath filePathInReport
-    filename Result {fileName=fn} = fn
+    filepath = reportedFileName filePathInReport (fileName result)
 
 renderResults ::
   (Foldable f, VisualStream s, TraversableStream s, ShowErrorComponent e) =>
@@ -100,7 +100,3 @@ hWrite handle results filePathInReport =
           documentEpilogue = []
         }
 
-
-getFilePath :: Maybe FilePath -> Text.Text
-getFilePath Nothing = ""
-getFilePath (Just filePath) = Text.pack filePath

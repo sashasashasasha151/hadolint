@@ -141,6 +141,15 @@ library
     -Wincomplete-uni-patterns -Wredundant-constraints
     -optP-Wno-nonportable-include-path -flate-dmd-anal
 
+  -- Totality is part of the build: a match that does not cover every
+  -- constructor, a record built without all of its fields, or a use of a
+  -- record selector that does not exist for every constructor is an error,
+  -- not a warning. See INVARIANTS.md (I9, I21).
+  ghc-options:
+    -Werror=incomplete-patterns -Werror=incomplete-uni-patterns
+    -Werror=incomplete-record-updates -Werror=incomplete-record-selectors
+    -Werror=missing-fields
+
   build-depends:
       aeson                 >=2.2.3    && <2.3
     , base                  >=4.20.1   && <5
@@ -202,6 +211,11 @@ executable hadolint
     ghc-options: -rtsopts "-with-rtsopts=-A4m"
   else
     ghc-options: -threaded -rtsopts "-with-rtsopts=-N5 -A4m"
+
+  ghc-options:
+    -Werror=incomplete-patterns -Werror=incomplete-uni-patterns
+    -Werror=incomplete-record-updates -Werror=incomplete-record-selectors
+    -Werror=missing-fields
 
   build-depends:
       base                  >=4.20.1    && <5

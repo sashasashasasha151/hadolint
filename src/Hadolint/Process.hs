@@ -112,12 +112,14 @@ run config dockerfile = Seq.filter shouldKeep failed
         Just set -> set
         _ -> Set.empty
 
+    -- The ignores of the stage a line belongs to: those stored under the
+    -- greatest key below the line. When there is no such key the line is
+    -- treated as if it came after line 0.
     stageIgnores :: Int -> Set.Set RuleCode
-    stageIgnores line = do
-      let ls = 0:[x | x <- SMap.keys stageIgnored, x < line]
-      case SMap.lookup (last ls) stageIgnored of
-        Just set -> set
-        _ -> Set.empty
+    stageIgnores line =
+      case SMap.lookupLT line stageIgnored of
+        Just (_, set) -> set
+        Nothing -> SMap.findWithDefault Set.empty 0 stageIgnored
 
     globalIgnores :: Set.Set RuleCode
     globalIgnores = globalIgnored

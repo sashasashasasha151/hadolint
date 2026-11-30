@@ -10,7 +10,9 @@ import qualified Data.Text as Text
 import Hadolint.Formatter.Format
   ( Result (..),
     errorPosition,
-    errorMessage
+    errorMessage,
+    parseErrorCode,
+    reportedFileName
   )
 import Hadolint.Rule
   ( CheckFailure (..),
@@ -55,7 +57,7 @@ instance (VisualStream s,
   toJSON (SonarQubeError filename err) =
     object
       [ "engineId" .= Text.pack "Hadolint",
-        "ruleId" .= Text.pack "DL1000",
+        "ruleId" .= parseErrorCode,
         "severity" .= Text.pack "BLOCKER",
         "type" .= Text.pack "BUG",
         "primaryLocation" .= object
@@ -81,7 +83,7 @@ formatResult filePathInReport (Result filename errors checks) = allMessages
     allMessages = errorMessages <> checkMessages
     errorMessages = fmap (SonarQubeError filepath) errors
     checkMessages = fmap (SonarQubeCheck filepath) checks
-    filepath = if null filePathInReport then filename else getFilePath filePathInReport
+    filepath = reportedFileName filePathInReport filename
 
 hWrite ::
   ( VisualStream s,
@@ -97,17 +99,14 @@ hWrite handle results filePathInReport =
 
 toType :: DLSeverity -> Text.Text
 toType DLErrorC = "BUG"
-toType _ = "CODE_SMELL"
+toType DLWarningC = "CODE_SMELL"
+toType DLInfoC = "CODE_SMELL"
+toType DLStyleC = "CODE_SMELL"
+toType DLIgnoreC = "CODE_SMELL"
 
 toSeverity :: DLSeverity -> Text.Text
 toSeverity DLErrorC = "CRITICAL"
 toSeverity DLWarningC = "MAJOR"
 toSeverity DLInfoC = "MINOR"
-toSeverity _ = "INFO"
-
-getFilePath :: Maybe FilePath -> Text.Text
-getFilePath Nothing = ""
-getFilePath (Just filePath) = toText [ filePath ]
-
-toText :: [FilePath] -> Text.Text
-toText = foldMap Text.pack
+toSeverity DLStyleC = "INFO"
+toSeverity DLIgnoreC = "INFO"

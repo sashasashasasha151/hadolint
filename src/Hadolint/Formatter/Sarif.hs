@@ -11,6 +11,7 @@ import Hadolint.Formatter.Format
   ( Result (..),
     errorMessage,
     errorPosition,
+    parseErrorCode,
   )
 import Hadolint.Meta
   ( getShortVersion,
@@ -76,7 +77,7 @@ instance
                     else "sh"
   toJSON (SarifError err) =
     object
-      [ "ruleId" .= Text.pack "DL1000",
+      [ "ruleId" .= parseErrorCode,
         "level" .= Text.pack "error",
         "message"
           .= object
@@ -160,4 +161,6 @@ hWrite handle results =
 toSeverity :: DLSeverity -> Text.Text
 toSeverity DLErrorC = "error"
 toSeverity DLWarningC = "warning"
-toSeverity _ = "note"
+toSeverity DLInfoC = "note"
+toSeverity DLStyleC = "note"
+toSeverity DLIgnoreC = "note"

@@ -43,7 +43,7 @@ scrule = customRule check (emptyState Empty)
     check _ st _ = st
 
     getFailures line args Empty = foldArguments (runShellCheck line Shell.defaultShellOpts) args
-    getFailures line args s = foldArguments (runShellCheck line (opts s)) args
+    getFailures line args Acc {opts} = foldArguments (runShellCheck line opts) args
 
     runShellCheck line options script =
       Set.fromList
@@ -213,4 +213,4 @@ getDLSeverity s =
     ShellCheck.Interface.WarningC -> DLWarningC
     ShellCheck.Interface.InfoC -> DLInfoC
     ShellCheck.Interface.StyleC -> DLStyleC
-    _ -> DLErrorC
+    ShellCheck.Interface.ErrorC -> DLErrorC

@@ -22,14 +22,16 @@ rule = customRule check (emptyState Empty)
     severity = DLInfoC
     message = "Multiple consecutive `RUN` instructions. Consider consolidation."
 
-    check line st (Run (RunArgs ar fl))
-      | state st == Empty =
+    check line st (Run (RunArgs ar fl)) =
+      case state st of
+        Empty -> rememberThisRun
+        Acc {flags, count}
+          | flags /= fl -> rememberThisRun
+          | foldArguments countCommands ar > 2 || count > 2 -> rememberThisRun
+          | otherwise -> st |> addFail CheckFailure {..}
+      where
+        rememberThisRun =
           st |> modify (remember fl (foldArguments countCommands ar))
-      | flags (state st) /= fl =
-          st |> modify (remember fl (foldArguments countCommands ar))
-      | foldArguments countCommands ar > 2 || count (state st) > 2 =
-          st |> modify (remember fl (foldArguments countCommands ar))
-      | otherwise = st |> addFail CheckFailure {..}
     check _ st (Comment _) = st
     check _ st _ = st |> modify reset
 {-# INLINEABLE rule #-}

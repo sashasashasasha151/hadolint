@@ -19,21 +19,21 @@ rule allowed = customRule check (emptyState Set.empty)
        in if doCheck (state st) image
             then newState
             else newState |> addFail CheckFailure {..}
-    check line st (Copy _ (CopyFlags _ _ _ _ (CopySource src) _)) =
+    check line st (Copy _ CopyFlags {sourceFlag = CopySource src}) =
       let img = fromString ( Data.Text.unpack src )
        in if doCheck (state st) img
             then st
             else st |> addFail CheckFailure {..}
-    check line st (Run (RunArgs _ (RunFlags m _ _))) =
+    check line st (Run (RunArgs _ RunFlags {mount = m})) =
        if null $ Set.filter (not . checkMount st) m
          then st
          else st |> addFail CheckFailure {..}
     check _ st _ = st
 
-    checkMount st (CacheMount (CacheOpts _ _ _ _ fi _ _ _ _)) =
+    checkMount st (CacheMount CacheOpts {cFromImage = fi}) =
       let img = fromString $ unpack $ Maybe.fromMaybe "scratch" fi
        in doCheck (state st) img
-    checkMount st (BindMount (BindOpts _ _ fi _ _)) =
+    checkMount st (BindMount BindOpts {bFromImage = fi}) =
       let img = fromString $ unpack $ Maybe.fromMaybe "scratch" fi
        in doCheck (state st) img
     checkMount _ _ = True

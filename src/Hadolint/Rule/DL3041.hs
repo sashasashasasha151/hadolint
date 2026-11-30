@@ -176,21 +176,21 @@ registerArg arg (Acc stageIdx stageAliases envs args) =
     }
 
 newStage :: BaseImage -> Acc -> Acc
-newStage (BaseImage _ _ _ Nothing _) Empty =
+newStage BaseImage {alias = Nothing} Empty =
   Acc
     { stageIdx = 1,
       stageAliases = Map.singleton 1 (Text.pack ""),
       envs = Map.singleton 1 Set.empty,
       args = Set.empty
     }
-newStage (BaseImage _ _ _ (Just alias) _) Empty =
+newStage BaseImage {alias = Just alias} Empty =
   Acc
     { stageIdx = 1,
       stageAliases = Map.singleton 1 (unImageAlias alias),
       envs = Map.singleton 1 Set.empty,
       args = Set.empty
     }
-newStage (BaseImage image _ _ alias _) (Acc stageIdx stageAliases envs args) =
+newStage BaseImage {image, alias} (Acc stageIdx stageAliases envs args) =
   Acc
     { stageIdx = stageIdx + 1,
       stageAliases = Map.insert (stageIdx + 1) (als alias) stageAliases,

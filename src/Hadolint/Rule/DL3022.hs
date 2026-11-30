@@ -20,7 +20,7 @@ rule = customRule check (emptyState Empty)
 
     check _ st (From BaseImage {alias = Just (ImageAlias als)}) = st |> modify (incAndAddName als)
     check _ st (From BaseImage {}) = st |> modify incCount
-    check line st (Copy (CopyArgs _ _) (CopyFlags _ _ _ _ (CopySource s) _))
+    check line st (Copy (CopyArgs _ _) CopyFlags {sourceFlag = CopySource s})
       | ":" `Text.isInfixOf` dropQuotes s = st
       | "$" `Text.isInfixOf` s = st -- a variable can't be resolved to a stage
       | isMember s (state st) = st

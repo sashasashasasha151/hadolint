@@ -13,7 +13,12 @@ import qualified Data.ByteString.Char8 as Char8
 import Data.Sequence (Seq)
 import qualified Data.Text as Text
 import GHC.Generics
-import Hadolint.Formatter.Format (Result (..), errorPosition)
+import Hadolint.Formatter.Format
+  ( Result (..),
+    errorPosition,
+    parseErrorCode,
+    reportedFileName,
+  )
 import Hadolint.Rule (CheckFailure (..), DLSeverity (..), RuleCode (..))
 import System.IO
 import Text.Megaparsec (TraversableStream)
@@ -80,7 +85,7 @@ instance ToJSON FingerprintIssue where
 errorToIssue :: (VisualStream s, TraversableStream s, ShowErrorComponent e) => ParseErrorBundle s e -> Issue
 errorToIssue err =
   Issue
-    { checkName = "DL1000",
+    { checkName = parseErrorCode,
       description = Text.pack $ errorBundlePretty err,
       location = LocPos (Text.pack $ sourceName pos) Pos {..},
       impact = severityText DLErrorC
@@ -99,7 +104,7 @@ checkToIssue fileName filePathInReport CheckFailure {..} =
       impact = severityText severity
     }
   where
-    reportFileName = if null filePathInReport then fileName else getFilePath filePathInReport
+    reportFileName = reportedFileName filePathInReport fileName
 
 severityText :: DLSeverity -> Text.Text
 severityText severity =
@@ -108,7 +113,7 @@ severityText severity =
     DLWarningC -> "major"
     DLInfoC -> "info"
     DLStyleC -> "minor"
-    _ -> ""
+    DLIgnoreC -> ""
 
 generateFingerprint :: Issue -> Char8.ByteString
 generateFingerprint = B16.encode . SHA1.hashlazy . encode
@@ -149,10 +154,3 @@ hWriteGitLab ::
 hWriteGitLab handle results filePathInReport = B.hPutStr handle . encode $ flattened
   where
     flattened = Foldl.fold (Foldl.premap formatGitLabResult Foldl.mconcat) results filePathInReport
-
-getFilePath :: Maybe FilePath -> Text.Text
-getFilePath Nothing = ""
-getFilePath (Just filePath) = toText [filePath]
-
-toText :: [FilePath] -> Text.Text
-toText = foldMap Text.pack

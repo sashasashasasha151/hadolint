@@ -12,7 +12,7 @@ rule = simpleRule code severity message check
       "Setting `FROM --platform` to predefined `$TARGETPLATFORM` in is\
       \ redundant as this is the default behavior"
 
-    check (From (BaseImage _ _ _ _ (Just platform))) =
+    check (From BaseImage {platform = Just platform}) =
       platform /= "$TARGETPLATFORM" && platform /= "${TARGETPLATFORM}"
     check _ = True
 {-# INLINEABLE rule #-}

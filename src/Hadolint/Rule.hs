@@ -1,6 +1,7 @@
 module Hadolint.Rule where
 
 import Data.Default
+import Data.Foldable (find)
 import Data.String (IsString (..))
 import Data.Text (Text, unpack)
 import GHC.Generics (Generic)
@@ -23,7 +24,7 @@ data DLSeverity
   | DLInfoC
   | DLStyleC
   | DLIgnoreC
-  deriving (Eq, Ord, Show, Generic)
+  deriving (Eq, Ord, Show, Generic, Enum, Bounded)
 
 instance Yaml.FromYAML DLSeverity where
   parseYAML = withSeverity pure
@@ -38,23 +39,23 @@ withSeverity f v@(Yaml.Scalar _ (Yaml.SStr b)) =
     Left _ -> Yaml.typeMismatch "severity" v
 withSeverity _ v = Yaml.typeMismatch "severity" v
 
+-- | The name of a severity, as it is written by the user and printed back.
+-- This is the only place where the names are spelled out: the readers below
+-- are derived from it, so a severity cannot be printable but not readable.
+severityName :: DLSeverity -> Text
+severityName DLErrorC = "error"
+severityName DLWarningC = "warning"
+severityName DLInfoC = "info"
+severityName DLStyleC = "style"
+severityName DLIgnoreC = "ignore"
+
 readEitherSeverity :: Text -> Either String DLSeverity
-readEitherSeverity "error" = Right DLErrorC
-readEitherSeverity "warning" = Right DLWarningC
-readEitherSeverity "info" = Right DLInfoC
-readEitherSeverity "style" = Right DLStyleC
-readEitherSeverity "ignore" = Right DLIgnoreC
-readEitherSeverity "none" = Right DLIgnoreC
-readEitherSeverity t = Left ("Invalid severity: " ++ unpack t)
+readEitherSeverity t =
+  maybe (Left ("Invalid severity: " ++ unpack t)) Right (readMaybeSeverity t)
 
 readMaybeSeverity :: Text -> Maybe DLSeverity
-readMaybeSeverity "error" = Just DLErrorC
-readMaybeSeverity "warning" = Just DLWarningC
-readMaybeSeverity "info" = Just DLInfoC
-readMaybeSeverity "style" = Just DLStyleC
-readMaybeSeverity "ignore" = Just DLIgnoreC
-readMaybeSeverity "none" = Just DLIgnoreC
-readMaybeSeverity _ = Nothing
+readMaybeSeverity "none" = Just DLIgnoreC -- alias, accepted but never printed
+readMaybeSeverity t = find ((== t) . severityName) [minBound .. maxBound]
 
 instance Semigroup DLSeverity where _ <> s2 = s2
 
@@ -64,11 +65,7 @@ instance Default DLSeverity where
   def = DLInfoC
 
 instance Pretty DLSeverity where
-  pretty DLErrorC = "error"
-  pretty DLWarningC = "warning"
-  pretty DLInfoC = "info"
-  pretty DLStyleC = "style"
-  pretty DLIgnoreC = "ignore"
+  pretty = pretty . severityName
 
 
 newtype RuleCode = RuleCode {unRuleCode :: Text}
@@ -116,18 +113,37 @@ data LabelType
   | SemVer
   | Spdx
   | Url
-  deriving (Eq, Show)
+  deriving (Eq, Show, Enum, Bounded)
+
+-- | The name of a label type. As with 'severityName', the reader is derived
+-- from this function.
+labelTypeName :: LabelType -> Text
+labelTypeName RawText = "text"
+labelTypeName Url = "url"
+labelTypeName Spdx = "spdx"
+labelTypeName GitHash = "hash"
+labelTypeName Rfc3339 = "rfc3339"
+labelTypeName SemVer = "semver"
+labelTypeName Email = "email"
 
 readEitherLabelType :: Text -> Either Text LabelType
-readEitherLabelType "email" = Right Email
-readEitherLabelType "hash" = Right GitHash
-readEitherLabelType "text" = Right RawText
-readEitherLabelType "rfc3339" = Right Rfc3339
-readEitherLabelType "semver" = Right SemVer
-readEitherLabelType "spdx" = Right Spdx
-readEitherLabelType "url" = Right Url
-readEitherLabelType "" = Right RawText
-readEitherLabelType t = Left ("invalid label type: " <> t)
+readEitherLabelType "" = Right RawText -- a label without a type is free text
+readEitherLabelType t =
+  maybe
+    (Left ("invalid label type: " <> t))
+    Right
+    (find ((== t) . labelTypeName) [minBound .. maxBound])
+
+-- | Reads one entry of a label schema, written as @name:type@ (or just
+-- @name@). Shared by the command line and the environment so that both accept
+-- exactly the same syntax.
+readEitherLabelSchemaEntry :: Text -> Either String (LabelName, LabelType)
+readEitherLabelSchemaEntry entry =
+  case Text.breakOn ":" entry of
+    (labelName, rest) ->
+      case readEitherLabelType (Text.drop 1 rest) of
+        Right labelType -> Right (labelName, labelType)
+        Left e -> Left (unpack e)
 
 instance Yaml.FromYAML LabelType where
   parseYAML = withLabelType pure
@@ -140,13 +156,7 @@ withLabelType f v@(Yaml.Scalar _ (Yaml.SStr b)) =
 withLabelType _ v = Yaml.typeMismatch "labeltype" v
 
 instance Pretty LabelType where
-  pretty RawText = "text"
-  pretty Url = "url"
-  pretty Spdx = "spdx"
-  pretty GitHash = "hash"
-  pretty Rfc3339 = "rfc3339"
-  pretty SemVer = "semver"
-  pretty Email = "email"
+  pretty = pretty . labelTypeName
 
 type LabelSchema = Map.Map LabelName LabelType
 
