@@ -1,25 +1,48 @@
 module Hadolint.Rule.Shellcheck (rule) where
 
 import qualified Data.Map as Map
+import qualified Data.Maybe as Maybe
 import qualified Data.Set as Set
 import qualified Data.Text as Text
 import Hadolint.Rule
-import qualified Hadolint.Shell
 import Hadolint.Pragma (parseShell)
 import qualified Hadolint.Shell as Shell
 import Language.Docker.Syntax
 import qualified ShellCheck.Interface
 
 
+-- | What the rule has seen so far: nothing at all, or some instructions.
 data Acc
-  = Acc
-      { opts :: Shell.ShellOpts,
-        defaultOpts :: Shell.ShellOpts,
-        stageIdx :: Int,
-        stageOpts :: Map.Map Int Shell.ShellOpts,
-        stages :: Map.Map Int Text.Text
-      }
+  = Started Stages
   | Empty
+
+-- | The shell options of the stage the rule is in, and what it needs to
+-- remember of earlier stages.
+--
+-- The options of the current stage are stored once, in 'opts'. They are
+-- copied into 'finished' when the stage ends, so there are no two copies that
+-- could disagree while the stage is still being read.
+data Stages = Stages
+  { -- | options in effect in the current stage
+    opts :: Shell.ShellOpts,
+    -- | options a stage starts with unless it is based on an earlier stage
+    defaultOpts :: Shell.ShellOpts,
+    -- | alias of the current stage, if it has one
+    currentAlias :: Maybe Text.Text,
+    -- | options each earlier stage ended with, by alias. Of several stages
+    -- with the same alias, the first one is kept.
+    finished :: Map.Map Text.Text Shell.ShellOpts
+  }
+
+-- | The state before any shell pragma or stage has changed anything.
+initialStages :: Stages
+initialStages =
+  Stages
+    { opts = Shell.defaultShellOpts,
+      defaultOpts = Shell.defaultShellOpts,
+      currentAlias = Nothing,
+      finished = Map.empty
+    }
 
 
 rule :: Rule Shell.ParsedShell
@@ -43,7 +66,7 @@ scrule = customRule check (emptyState Empty)
     check _ st _ = st
 
     getFailures line args Empty = foldArguments (runShellCheck line Shell.defaultShellOpts) args
-    getFailures line args s = foldArguments (runShellCheck line (opts s)) args
+    getFailures line args (Started s) = foldArguments (runShellCheck line (opts s)) args
 
     runShellCheck line options script =
       Set.fromList
@@ -52,142 +75,47 @@ scrule = customRule check (emptyState Empty)
         ]
 {-# INLINEABLE scrule #-}
 
+-- | Enter a new stage. It starts with the options the stage it is based on
+-- ended with, or with the default options if it is based on an image.
 newStage :: BaseImage -> Acc -> Acc
-newStage BaseImage {..} Empty =
-  Acc
-    { opts = Shell.defaultShellOpts,
-      defaultOpts = Shell.defaultShellOpts,
-      stageIdx = 0,
-      stageOpts = Map.singleton 0 Shell.defaultShellOpts,
-      stages = fromAlias alias
-    }
-  where
-    fromAlias Nothing = Map.empty
-    fromAlias (Just a) = Map.singleton 0 (unImageAlias a)
-newStage BaseImage {..} Acc {..} =
-  if Map.null (Map.filter (== imageName image) stages)
-  then
-    Acc
-      { opts = defaultOpts,
+newStage BaseImage {image, alias} acc =
+  Started
+    Stages
+      { opts = Maybe.fromMaybe defaultOpts (Map.lookup (imageName image) known),
         defaultOpts,
-        stageIdx = stageIdx + 1,
-        stageOpts = Map.insert (stageIdx + 1) defaultOpts stageOpts,
-        stages = fromAlias (stageIdx + 1) alias
+        currentAlias = unImageAlias <$> alias,
+        finished = known
       }
-  else do
-  let idx = getIdx getList
-      theOpts = toOpts ( Map.lookup idx stageOpts )
-   in
-      Acc
-        { opts = theOpts,
-          defaultOpts,
-          stageIdx = stageIdx + 1,
-          stageOpts = Map.insert (stageIdx + 1) theOpts stageOpts,
-          stages = fromAlias (stageIdx + 1) alias
-        }
   where
-    fromAlias _ Nothing = stages
-    fromAlias idx (Just a) = Map.insert idx (unImageAlias a) stages
-
-    getIdx [] = 0
-    getIdx [(k, _)] = k
-    getIdx ((k, _):_:_) = k
-
-    getList = Map.toList (Map.filter (== imageName image) stages)
-
-    toOpts Nothing = defaultOpts
-    toOpts (Just o) = o
+    Stages {opts = endingOpts, defaultOpts, currentAlias, finished} = stagesOf acc
+    -- the stage that ends here can be referred to by its alias from now on
+    known = case currentAlias of
+      Just name | name `Map.notMember` finished -> Map.insert name endingOpts finished
+      _ -> finished
 
 addVars :: [Text.Text] -> Acc -> Acc
-addVars vars Empty = do
-  let opts =
-        Shell.ShellOpts
-          { shellName = Shell.shellName Shell.defaultShellOpts,
-            envVars = Shell.envVars Shell.defaultShellOpts <> Set.fromList vars
-          }
-   in
-    Acc
-      {
-        opts,
-        defaultOpts = Shell.defaultShellOpts,
-        stageIdx = 0,
-        stageOpts = Map.singleton 0 opts,
-        stages = Map.empty
-      }
-addVars vars Acc {..} = do
-  let newOpts =
-        Shell.ShellOpts
-          { shellName = Shell.shellName opts,
-            envVars = Shell.envVars opts <> Set.fromList vars
-          }
-   in
-    Acc
-      { opts = newOpts,
-        defaultOpts,
-        stageIdx,
-        stageOpts = Map.update (\_ -> Just newOpts) stageIdx stageOpts,
-        stages
-      }
+addVars vars = modifyOpts (Shell.addVars vars)
 
 setShell :: Text.Text -> Acc -> Acc
-setShell sh Empty = do
-  let opts =
-        Shell.ShellOpts
-          { shellName = sh,
-            envVars = Shell.envVars Shell.defaultShellOpts
-          }
-   in
-    Acc
-      { opts,
-        defaultOpts = Shell.defaultShellOpts,
-        stageIdx = 0,
-        stageOpts = Map.singleton 0 opts,
-        stages = Map.empty
-      }
-setShell sh Acc {..} = do
-  let newOpts =
-        Shell.ShellOpts
-          { shellName = sh,
-            envVars = Shell.envVars opts
-          }
-   in
-    Acc
-      { opts = newOpts,
-        defaultOpts,
-        stageIdx,
-        stageOpts = Map.update (\_ -> Just newOpts) stageIdx stageOpts,
-        stages
-      }
+setShell sh = modifyOpts (Shell.setShell sh)
 
+-- | A shell pragma sets the shell of the current stage. If it is the very
+-- first thing in the Dockerfile, it sets the default for all stages as well.
 shellPragma :: Text.Text -> Acc -> Acc
-shellPragma sh Empty = do
-  let newOpts =
-        Shell.ShellOpts
-          { shellName = sh,
-            envVars = Shell.envVars Shell.defaultShellOpts
-          }
-   in
-    Acc
-      { opts = newOpts,
-        defaultOpts = newOpts,
-        stageIdx = 0,
-        stageOpts = Map.singleton 0 newOpts,
-        stages = Map.empty
-      }
-shellPragma sh Acc {..} = do
-  let newOpts =
-        Shell.ShellOpts
-          { shellName = sh,
-            envVars = Shell.envVars opts
-          }
-   in
-    Acc
-      { opts = newOpts,
-        defaultOpts,
-        stageIdx,
-        stageOpts = Map.update (\_ -> Just newOpts) stageIdx stageOpts,
-        stages
-      }
+shellPragma sh Empty = Started initialStages {opts = newOpts, defaultOpts = newOpts}
+  where
+    newOpts = Shell.setShell sh Shell.defaultShellOpts
+shellPragma sh acc = setShell sh acc
+
+-- | Change the options of the current stage.
+modifyOpts :: (Shell.ShellOpts -> Shell.ShellOpts) -> Acc -> Acc
+modifyOpts f acc = Started stages {opts = f (opts stages)}
+  where
+    stages = stagesOf acc
+
+stagesOf :: Acc -> Stages
+stagesOf Empty = initialStages
+stagesOf (Started stages) = stages
 
 -- | Converts ShellCheck errors into our own errors type
 toFailure :: Linenumber ->

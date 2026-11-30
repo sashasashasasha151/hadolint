@@ -12,6 +12,8 @@ import qualified Data.Text as Text
 import qualified Data.Text.Encoding as TextEncoding
 import Hadolint.Formatter.Format
   ( Result (..),
+    checks,
+    errors,
     errorPosition,
     severityText,
     errorMessage
@@ -65,8 +67,8 @@ flatten :: Foldable f => f (Result s e) -> Seq (JsonFormat s e)
 flatten = Foldl.fold (Foldl.premap formatResult Foldl.mconcat)
 
 formatResult :: Result s e -> Seq (JsonFormat s e)
-formatResult (Result fileName errors checks) = allMessages
+formatResult res = allMessages
   where
     allMessages = errorMessages <> checkMessages
-    errorMessages = fmap JsonParseError errors
-    checkMessages = fmap (JsonCheck fileName) checks
+    errorMessages = fmap JsonParseError (errors res)
+    checkMessages = fmap (JsonCheck (fileName res)) (checks res)

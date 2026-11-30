@@ -1,11 +1,15 @@
 module Hadolint.Formatter.Format
   ( OutputFormat (..),
+    OutputTarget (..),
+    readOutputTarget,
     Result (..),
     Text.Megaparsec.Error.errorBundlePretty,
     errorMessage,
     errorMessageLine,
     errorPosition,
     errorPositionPretty,
+    errors,
+    checks,
     severityText,
     stripNewlines,
     readMaybeOutputFormat,
@@ -74,6 +78,18 @@ withOutputFormat _ v = typeMismatch "output format" v
 instance Default OutputFormat where
   def = TTY
 
+-- | Where a report is written to.
+data OutputTarget
+  = Stdout
+  | OutputFile FilePath
+  deriving (Eq, Show)
+
+-- | Reads an output destination as given on the command line, where @-@
+-- stands for standard output and anything else is a file name.
+readOutputTarget :: String -> OutputTarget
+readOutputTarget "-" = Stdout
+readOutputTarget path = OutputFile path
+
 readMaybeOutputFormat :: Text -> Maybe OutputFormat
 readMaybeOutputFormat "checkstyle" = Just Checkstyle
 readMaybeOutputFormat "codacy" = Just Codacy
@@ -88,17 +104,24 @@ readMaybeOutputFormat "tty" = Just TTY
 readMaybeOutputFormat _ = Nothing
 
 
+-- | What linting one file produced. A file either failed to parse, and then
+-- there is exactly one parse error and nothing was checked, or it parsed and
+-- there is a (possibly empty) list of rule violations. There is no third case.
 data Result s e = Result
   { fileName :: Text.Text,
-    errors :: Seq (ParseErrorBundle s e),
-    checks :: Hadolint.Rule.Failures
+    outcome :: Either (ParseErrorBundle s e) Hadolint.Rule.Failures
   }
 
 toResult :: Text.Text -> Either (ParseErrorBundle s e) Hadolint.Rule.Failures -> Result s e
-toResult file res =
-  case res of
-    Left err -> Result file (Seq.singleton err) mempty
-    Right c -> Result file mempty (Seq.unstableSort c)
+toResult file res = Result file (fmap Seq.unstableSort res)
+
+-- | The parse error of the file, if it did not parse: zero or one element.
+errors :: Result s e -> Seq (ParseErrorBundle s e)
+errors = either Seq.singleton (const mempty) . outcome
+
+-- | The rule violations of the file; empty if it did not parse.
+checks :: Result s e -> Hadolint.Rule.Failures
+checks = either (const mempty) id . outcome
 
 severityText :: Hadolint.Rule.DLSeverity -> Text.Text
 severityText s =

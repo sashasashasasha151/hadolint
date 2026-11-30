@@ -15,7 +15,7 @@ rule allowed = customRule check (emptyState Set.empty)
     message = "Use only an allowed registry in the FROM image"
 
     check line st (From BaseImage {image, alias}) =
-      let newState = st |> modify (Set.insert alias)
+      let newState = st |> modify (maybe id Set.insert alias)
        in if doCheck (state st) image
             then newState
             else newState |> addFail CheckFailure {..}
@@ -40,21 +40,42 @@ rule allowed = customRule check (emptyState Set.empty)
 
     doCheck st img = Set.member (toImageAlias img) st || Set.null allowed || isAllowed img
 
-    toImageAlias = Just . ImageAlias . imageName
-    isAllowed Image {registryName = Just registry} = isRegistryAllowed (unRegistry registry)
+    toImageAlias = ImageAlias . imageName
+    isAllowed Image {registryName = Just registry} = isRegistryAllowed registry
     isAllowed Image {registryName = Nothing, imageName} =
       imageName == "scratch"
         || isRegistryAllowed "docker.io"
         || isRegistryAllowed "hub.docker.com"
 
-    isRegistryAllowed registry = any (\p -> matchRegistry (unRegistry p) registry) allowed
+    isRegistryAllowed registry = any (`matchRegistry` registry) allowedPatterns
+    allowedPatterns = map toPattern (Set.toList allowed)
 {-# INLINEABLE rule #-}
 
-matchRegistry :: Text -> Text -> Bool
-matchRegistry allow registry
-  | allow == star = True
-  | star `isPrefixOf` allow = Data.Text.drop 1 allow `isSuffixOf` registry
-  | star `isSuffixOf` allow = Data.Text.dropEnd 1 allow `isPrefixOf` registry
-  | otherwise = registry == allow
+-- | What a `--trusted-registry` value means. The value is written like a
+-- registry name but may carry one wildcard.
+data RegistryPattern
+  = -- | @*@
+    AnyRegistry
+  | -- | @*suffix@
+    RegistryEndingWith Text
+  | -- | @prefix*@
+    RegistryStartingWith Text
+  | -- | no wildcard
+    ExactRegistry Text
+
+toPattern :: Registry -> RegistryPattern
+toPattern (Registry allow)
+  | allow == star = AnyRegistry
+  | star `isPrefixOf` allow = RegistryEndingWith (Data.Text.drop 1 allow)
+  | star `isSuffixOf` allow = RegistryStartingWith (Data.Text.dropEnd 1 allow)
+  | otherwise = ExactRegistry allow
   where
       star = pack "*"
+
+matchRegistry :: RegistryPattern -> Registry -> Bool
+matchRegistry allow (Registry registry) =
+  case allow of
+    AnyRegistry -> True
+    RegistryEndingWith suffix -> suffix `isSuffixOf` registry
+    RegistryStartingWith prefix -> prefix `isPrefixOf` registry
+    ExactRegistry name -> registry == name

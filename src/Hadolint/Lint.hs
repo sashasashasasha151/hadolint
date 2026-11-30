@@ -2,6 +2,8 @@ module Hadolint.Lint
   ( lintIO,
     lint,
     analyze,
+    DockerfileSource (..),
+    readDockerfileSource,
     TrustedRegistry,
   )
 where
@@ -23,38 +25,48 @@ import qualified Language.Docker as Docker
 type TrustedRegistry = Text
 
 
+-- | Where a Dockerfile is read from.
+data DockerfileSource
+  = Stdin
+  | DockerfilePath FilePath
+  deriving (Eq, Show)
+
+-- | Reads a Dockerfile argument as given on the command line, where @-@
+-- stands for standard input and anything else is a file name.
+readDockerfileSource :: String -> DockerfileSource
+readDockerfileSource "-" = Stdin
+readDockerfileSource path = DockerfilePath path
+
 -- | Performs the process of parsing the dockerfile and analyzing it with all
 -- the applicable rules, depending on the list of ignored rules.
 lintIO ::
   Configuration ->
-  NonEmpty.NonEmpty FilePath ->
+  NonEmpty.NonEmpty DockerfileSource ->
   IO (NonEmpty.NonEmpty (Format.Result Text DockerfileError))
 lintIO config dFiles = do
-  parsedFiles <- mapM parseFile (NonEmpty.toList dFiles)
-  return $ NonEmpty.fromList (lint config parsedFiles)
+  parsedFiles <- mapM parseFile dFiles
+  return $ lint config parsedFiles
   where
-    parseFile :: String -> IO (Text, Either Error Dockerfile)
-    parseFile "-" = do
+    parseFile :: DockerfileSource -> IO (Text, Either Error Dockerfile)
+    parseFile Stdin = do
       res <- Docker.parseStdin
       return (Text.pack "-", res)
-    parseFile s = do
+    parseFile (DockerfilePath s) = do
       res <- Docker.parseFile s
       return (Text.pack s, res)
 
+-- | Lints every parsed file. There are exactly as many results as inputs, in
+-- the same order, whatever container they come in.
 lint ::
+  Traversable t =>
   Configuration ->
-  [(Text, Either Error Dockerfile)] ->
-  [Format.Result Text DockerfileError]
+  t (Text, Either Error Dockerfile) ->
+  t (Format.Result Text DockerfileError)
 lint config parsedFiles = gather results `Parallel.using` parallelRun
   where
     gather = fmap (uncurry Format.toResult)
-    results =
-      [ ( name,
-          fmap (analyze config) parseResult
-        )
-        | (name, parseResult) <- parsedFiles
-      ]
-    parallelRun = Parallel.parList Parallel.rseq
+    results = fmap (fmap (fmap (analyze config))) parsedFiles
+    parallelRun = Parallel.parTraversable Parallel.rseq
 
 analyze :: Configuration -> Dockerfile -> Failures
 analyze config dockerfile = fixer process

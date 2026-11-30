@@ -42,7 +42,7 @@ hWrite ::
   IO ()
 hWrite handle results color = mapM_ writeResult results
   where
-    writeResult Result {fileName, errors, checks} = writeErrors errors >> writeChecks fileName checks
+    writeResult res = writeErrors (errors res) >> writeChecks (fileName res) (checks res)
     writeErrors = mapM_ (hPutStrLn handle . formatError)
     writeChecks fileName = mapM_ (hPutStrLn handle . Text.unpack . formatCheck color fileName)
 

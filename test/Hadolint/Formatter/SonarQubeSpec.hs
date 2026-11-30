@@ -91,7 +91,7 @@ spec = do
                   line = 1
                 }
             ]
-          results = NonEmpty.fromList [Result "<string>" mempty (Seq.fromList checks)]
+          results = NonEmpty.fromList [Result "<string>" (Right (Seq.fromList checks))]
           customPath = Just "path/to/custom/Dockerfile"
           mkCustomIssue path =
             Object

@@ -143,7 +143,7 @@ assertFormatter ::
   Assertion
 assertFormatter format failures expectation = do
   let results =
-        NonEmpty.fromList [Result "<string>" mempty (Seq.fromList failures)]
+        NonEmpty.fromList [Result "<string>" (Right (Seq.fromList failures))]
   (cap, _) <- capture
                 (write [] [format] ?noColor (Just "<string>") results)
   cap `shouldBe` expectation
@@ -156,7 +156,7 @@ assertFormatterJson
   Assertion
 assertFormatterJson format failures expectation = do
   let results =
-        NonEmpty.fromList [ Result "<string>" mempty (Seq.fromList failures) ]
+        NonEmpty.fromList [ Result "<string>" (Right (Seq.fromList failures)) ]
   (cap, _) <- capture
                 (write [] [format] ?noColor (Just "<string>") results)
   decode (BSC.pack cap) `shouldBe` Just expectation
@@ -169,7 +169,7 @@ assertFormatterXML
   Assertion
 assertFormatterXML format failures expectation = do
   let results =
-        NonEmpty.fromList [ Result "<string>" mempty (Seq.fromList failures) ]
+        NonEmpty.fromList [ Result "<string>" (Right (Seq.fromList failures)) ]
   (cap, _) <- capture
                 (write [] [format] ?noColor (Just "<string>") results)
   dropClock (XML.parseLBS_ XML.def (BSC.pack cap)) `shouldBe` dropClock expectation

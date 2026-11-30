@@ -8,6 +8,8 @@ import qualified Data.Map as Map
 import qualified Data.Text as Text
 import Hadolint.Formatter.Format
   ( Result (..),
+    checks,
+    errors,
     errorBundlePretty,
     errorPosition,
     severityText,
@@ -57,12 +59,12 @@ checkToNode CheckFailure {..} =
 renderNodes ::
   (VisualStream s, TraversableStream s, ShowErrorComponent e) =>
   Result s e -> [XML.Node]
-renderNodes (Result _ errors checks) =
+renderNodes res =
   if isEmpty then [] else toList ( errorNodes <> checkNodes )
   where
-    errorNodes = fmap errorToNode errors
-    checkNodes = fmap checkToNode checks
-    isEmpty = null checks && null errors
+    errorNodes = fmap errorToNode (errors res)
+    checkNodes = fmap checkToNode (checks res)
+    isEmpty = null (checks res) && null (errors res)
 
 toFile ::
   (VisualStream s, TraversableStream s, ShowErrorComponent e) =>

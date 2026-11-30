@@ -1,13 +1,18 @@
 module Hadolint.Pragma
-  ( ignored,
+  ( LineIgnores,
+    StageIgnores,
+    ignored,
     stageIgnored,
     globalIgnored,
+    ignoredOnLine,
+    ignoredInStageOf,
     parseIgnorePragma,
     parseShell
   )
   where
 
 import Data.Functor.Identity (Identity)
+import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Text (Text)
 import Hadolint.Rule (RuleCode (RuleCode))
 import Language.Docker.Syntax
@@ -19,22 +24,45 @@ import qualified Text.Megaparsec as Megaparsec
 import qualified Text.Megaparsec.Char as Megaparsec
 
 
-ignored :: Foldl.Fold (InstructionPos Text) (Map.IntMap (Set.Set RuleCode))
-ignored = Foldl.Fold parse mempty id
+-- | Rules ignored by `# hadolint ignore=...`, keyed by the one line each
+-- pragma applies to: the line right after the comment. Read it with
+-- 'ignoredOnLine' only.
+newtype LineIgnores = LineIgnores (Map.IntMap (Set.Set RuleCode))
+
+-- | Rules ignored by `# hadolint stage ignore=...`, keyed by the line where
+-- a stage's ignore set starts: the line after such a pragma, or the line of a
+-- `FROM` that has none. Read it with 'ignoredInStageOf' only.
+newtype StageIgnores = StageIgnores (Map.IntMap (Set.Set RuleCode))
+
+-- | The rules ignored on exactly this line.
+ignoredOnLine :: Linenumber -> LineIgnores -> Set.Set RuleCode
+ignoredOnLine line (LineIgnores m) = Map.findWithDefault Set.empty line m
+
+-- | The rules ignored for the stage this line belongs to: the entry with the
+-- greatest starting line strictly below the given line.
+ignoredInStageOf :: Linenumber -> StageIgnores -> Set.Set RuleCode
+ignoredInStageOf line (StageIgnores m) = do
+  let ls = 0:[x | x <- Map.keys m, x < line]
+  case Map.lookup (last ls) m of
+    Just set -> set
+    _ -> Set.empty
+
+ignored :: Foldl.Fold (InstructionPos Text) LineIgnores
+ignored = Foldl.Fold parse mempty LineIgnores
   where
     parse acc InstructionPos {instruction = Comment comment, lineNumber = line} =
       case parseIgnorePragma comment of
-        Just ignores@(_ : _) -> Map.insert (line + 1) (Set.fromList . fmap RuleCode $ ignores) acc
-        _ -> acc
+        Just ignores -> Map.insert (line + 1) (toSet ignores) acc
+        Nothing -> acc
     parse acc _ = acc
 
-stageIgnored :: Foldl.Fold (InstructionPos Text) (Map.IntMap (Set.Set RuleCode))
-stageIgnored = Foldl.Fold parse mempty id
+stageIgnored :: Foldl.Fold (InstructionPos Text) StageIgnores
+stageIgnored = Foldl.Fold parse mempty StageIgnores
   where
     parse acc InstructionPos { instruction = Comment comment, lineNumber = line } =
       case parseStageIgnorePragma comment of
-        Just ignores@(_ : _) -> Map.insert (line + 1) ( Set.fromList . fmap RuleCode $ ignores ) acc
-        _ -> acc
+        Just ignores -> Map.insert (line + 1) (toSet ignores) acc
+        Nothing -> acc
     parse acc InstructionPos { instruction = From _ , lineNumber = line } =
       case Map.lookup line acc of
         Just _ -> acc
@@ -46,26 +74,30 @@ globalIgnored = Foldl.Fold parse mempty id
   where
     parse acc InstructionPos { instruction = Comment comment } =
       case parseGlobalIgnorePragma comment of
-        Just ignores@(_ : _) -> Set.union ( Set.fromList . fmap RuleCode $ ignores ) acc
-        _ -> acc
+        Just ignores -> Set.union (toSet ignores) acc
+        Nothing -> acc
     parse acc _ = acc
 
-parseIgnorePragma :: Text -> Maybe [Text]
+toSet :: NonEmpty RuleCode -> Set.Set RuleCode
+toSet = Set.fromList . foldr (:) []
+
+-- | The rules named by an ignore pragma. A pragma always names at least one.
+parseIgnorePragma :: Text -> Maybe (NonEmpty RuleCode)
 parseIgnorePragma = Megaparsec.parseMaybe ignoreParser
 
-parseStageIgnorePragma :: Text -> Maybe [Text]
+parseStageIgnorePragma :: Text -> Maybe (NonEmpty RuleCode)
 parseStageIgnorePragma = Megaparsec.parseMaybe stageIgnoreParser
 
-parseGlobalIgnorePragma :: Text -> Maybe [Text]
+parseGlobalIgnorePragma :: Text -> Maybe (NonEmpty RuleCode)
 parseGlobalIgnorePragma = Megaparsec.parseMaybe globalIgnoreParser
 
-ignoreParser :: Megaparsec.Parsec DockerfileError Text [Text]
+ignoreParser :: Megaparsec.Parsec DockerfileError Text (NonEmpty RuleCode)
 ignoreParser = hadolintPragma >> ignore
 
-stageIgnoreParser :: Megaparsec.Parsec DockerfileError Text [Text]
+stageIgnoreParser :: Megaparsec.Parsec DockerfileError Text (NonEmpty RuleCode)
 stageIgnoreParser = hadolintPragma >> stage >> ignore
 
-globalIgnoreParser :: Megaparsec.Parsec DockerfileError Text [Text]
+globalIgnoreParser :: Megaparsec.Parsec DockerfileError Text (NonEmpty RuleCode)
 globalIgnoreParser = hadolintPragma >> global >> ignore
 
 hadolintPragma :: Megaparsec.Parsec DockerfileError Text Text
@@ -77,16 +109,20 @@ stage = string "stage" >> spaces1
 global :: Megaparsec.Parsec DockerfileError Text Text
 global = string "global" >> spaces1
 
-ignore :: Megaparsec.Parsec DockerfileError Text [Text]
+ignore :: Megaparsec.Parsec DockerfileError Text (NonEmpty RuleCode)
 ignore = string "ignore" >> spaces >> string "=" >> spaces >> ruleList
 
-ruleList :: Megaparsec.Parsec DockerfileError Text [Text]
-ruleList = Megaparsec.sepBy1 ruleName ( spaces >> string "," >> spaces )
+-- | One rule name, then any number of comma separated further ones.
+ruleList :: Megaparsec.Parsec DockerfileError Text (NonEmpty RuleCode)
+ruleList = (:|) <$> ruleName <*> Megaparsec.many ( separator >> ruleName )
+  where
+    separator = spaces >> string "," >> spaces
 
-ruleName :: Megaparsec.ParsecT DockerfileError Text Identity (Megaparsec.Tokens Text)
+ruleName :: Megaparsec.ParsecT DockerfileError Text Identity RuleCode
 ruleName =
-  Megaparsec.takeWhile1P Nothing (\c -> c `elem` Set.fromList "DLSC0123456789")
-  <* inlineComment
+  RuleCode
+    <$> Megaparsec.takeWhile1P Nothing (\c -> c `elem` Set.fromList "DLSC0123456789")
+    <* inlineComment
 
 parseShell :: Text -> Maybe Text
 parseShell = Megaparsec.parseMaybe shellParser

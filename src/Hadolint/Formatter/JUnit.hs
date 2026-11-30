@@ -9,6 +9,8 @@ import qualified Data.Text as Text
 import qualified Data.Time as Time
 import Hadolint.Formatter.Format
   ( Result (..),
+    checks,
+    errors,
     errorBundlePretty,
     errorPosition,
     severityText,
@@ -76,7 +78,7 @@ hWrite handle results maybeFilepath = do
 renderResult ::
   (VisualStream s, TraversableStream s, ShowErrorComponent e) =>
   Result s e -> Maybe FilePath -> XML.Node
-renderResult (Result filename errors checks) maybeFilepath =
+renderResult res maybeFilepath =
   XML.NodeElement XML.Element
     { elementName = "testsuite",
       elementAttributes =
@@ -92,9 +94,9 @@ renderResult (Result filename errors checks) maybeFilepath =
   where
     findings = toList ( errorNodes <> checkNodes )
     parseErrors = length errorNodes
-    errorNodes = fmap ( `errorToNode` file ) errors
-    checkNodes = fmap ( `checkToNode` file ) checks
-    file = if null maybeFilepath then filename else Text.pack $ fromMaybe "" maybeFilepath
+    errorNodes = fmap ( `errorToNode` file ) (errors res)
+    checkNodes = fmap ( `checkToNode` file ) (checks res)
+    file = if null maybeFilepath then fileName res else Text.pack $ fromMaybe "" maybeFilepath
 
 errorToNode ::
   (VisualStream s, TraversableStream s, ShowErrorComponent e) =>

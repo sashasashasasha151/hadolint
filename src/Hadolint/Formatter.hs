@@ -1,6 +1,10 @@
 module Hadolint.Formatter
   ( OutputFormat (..),
+    OutputTarget (..),
+    readOutputTarget,
     Result (..),
+    checks,
+    errors,
     write,
     readMaybeOutputFormat,
   )
@@ -43,22 +47,22 @@ hWrite handle format nocolor filePathInReport allResults =
 
 
 write :: Foldable f =>
-  [FilePath] ->
+  [OutputTarget] ->
   [OutputFormat] ->
   Bool ->
   Maybe FilePath ->
   f (Result Text DockerfileError) ->
   IO ()
-write paths formats nocolor filePathInReport allResults =
-  mapM_ writePath ziplist
+write targets formats nocolor filePathInReport allResults =
+  mapM_ writeTo ziplist
   where
-    ziplist = zipWithDef "-" TTY paths formats
-    writePath ( p, f ) =
-      if p == "-" then hWrite stdout f nocolor filePathInReport allResults
-      else withFile p WriteMode (\h -> hWrite h f nocolor filePathInReport allResults)
+    ziplist = zipWithDef Stdout TTY targets formats
+    writeTo ( Stdout, f ) = hWrite stdout f nocolor filePathInReport allResults
+    writeTo ( OutputFile p, f ) =
+      withFile p WriteMode (\h -> hWrite h f nocolor filePathInReport allResults)
 
 
-zipWithDef :: FilePath -> OutputFormat -> [FilePath] -> [OutputFormat] -> [(FilePath, OutputFormat)]
+zipWithDef :: OutputTarget -> OutputFormat -> [OutputTarget] -> [OutputFormat] -> [(OutputTarget, OutputFormat)]
 zipWithDef defP defF []     []     = [(defP, defF)]
 zipWithDef defP _    []     [f]    = [(defP, f)]
 zipWithDef _    defF [p]    []     = [(p, defF)]

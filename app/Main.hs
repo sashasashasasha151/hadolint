@@ -23,10 +23,9 @@ import System.IO (hPrint, stderr)
 
 
 noFailure :: Hadolint.Result s e -> DLSeverity -> Bool
-noFailure (Hadolint.Result _ Seq.Empty Seq.Empty) _ = True
-noFailure (Hadolint.Result _ Seq.Empty fails) cutoff =
+noFailure (Hadolint.Result _ (Left _)) _ = False
+noFailure (Hadolint.Result _ (Right fails)) cutoff =
   Seq.null (Seq.filter (\f -> Rule.severity f <= cutoff) fails)
-noFailure _ _ = False
 
 exitProgram ::
   Foldable f =>
@@ -43,10 +42,10 @@ exitProgram conf res
 runLint ::
   CommandlineConfig ->
   Configuration ->
+  NonEmpty.NonEmpty Hadolint.DockerfileSource ->
   IO ()
-runLint cmd conf = do
-  let files = NonEmpty.fromList $ dockerfiles cmd
-      filePathInReport = filePathInReportOption cmd
+runLint cmd conf files = do
+  let filePathInReport = filePathInReportOption cmd
       destinations = output cmd
   res <- Hadolint.lintIO conf files
   write destinations (formats conf) (noColor conf) filePathInReport res
@@ -55,9 +54,10 @@ runLint cmd conf = do
 execute :: CommandlineConfig -> Configuration -> IO ()
 execute CommandlineConfig {showVersion = True} _ =
   putStrLn Hadolint.getVersion >> exitSuccess
-execute CommandlineConfig {dockerfiles = []} _ =
-  putStrLn "Please provide a Dockerfile" >> exitFailure
-execute cmd config = runLint cmd config
+execute cmd config =
+  case NonEmpty.nonEmpty (dockerfiles cmd) of
+    Nothing -> putStrLn "Please provide a Dockerfile" >> exitFailure
+    Just files -> runLint cmd config files
 
 
 main :: IO ()

@@ -1,4 +1,58 @@
-module Hadolint.Shell where
+module Hadolint.Shell
+  ( -- * Parsed scripts
+    ParsedShell,
+    parseShell,
+    original,
+    presentCommands,
+
+    -- * Commands
+    CmdPart (..),
+    Command (..),
+
+    -- * ShellCheck
+    ShellOpts (..),
+    defaultShellOpts,
+    addVars,
+    setShell,
+    shellcheck,
+    nonPosixShells,
+    shellBasename,
+    hasUnsupportedShebang,
+
+    -- * Queries on scripts
+    findCommandsInResult,
+    extractTokensWith,
+    findPipes,
+    hasPipes,
+    allCommands,
+    noCommands,
+    anyCommands,
+    findCommandIndex,
+    findCommandNames,
+    usingProgram,
+
+    -- * Queries on commands
+    cmdHasArgs,
+    cmdsHaveArgs,
+    cmdHasAllArgs,
+    cmdsHaveAllArgs,
+    cmdHasPrefixArg,
+    isRecursiveRemoval,
+    isPipInstall,
+    extractAllArgs,
+    simplify,
+    getArgs,
+    getAllFlags,
+    getArgsNoFlags,
+    hasFlag,
+    countFlag,
+    hasAnyFlag,
+    hasArg,
+    dropFlagArg,
+    getFlagArg,
+    nextArgId,
+  )
+where
 
 import Control.Monad.Writer (Writer, execWriter, tell)
 import Data.Functor.Identity (runIdentity)
@@ -48,11 +102,27 @@ data Command = Command
   }
   deriving (Eq, Show)
 
-data ParsedShell = ParsedShell
-  { original :: Text.Text,
-    parsed :: ParseResult,
-    presentCommands :: [Command]
-  }
+-- | A shell script together with what ShellCheck's parser made of it.
+--
+-- The constructor is not exported: the only way to get a value is
+-- 'parseShell', so the parse result and the command list always belong to the
+-- script text they are stored with.
+data ParsedShell
+  = ParsedShell
+      -- | the script as written in the Dockerfile
+      Text.Text
+      -- | ShellCheck's parse of that script
+      ParseResult
+      -- | the commands found in that parse
+      [Command]
+
+-- | The script as written in the Dockerfile.
+original :: ParsedShell -> Text.Text
+original (ParsedShell txt _ _) = txt
+
+-- | The commands ShellCheck found in the script.
+presentCommands :: ParsedShell -> [Command]
+presentCommands (ParsedShell _ _ cmds) = cmds
 
 instance Show ParsedShell where
   show p = show (presentCommands p)
@@ -137,7 +207,7 @@ hasUnsupportedShebang script =
       )
 
 parseShell :: Text.Text -> ParsedShell
-parseShell txt = ParsedShell {original = txt, parsed = parsedResult, presentCommands = commands}
+parseShell txt = ParsedShell txt parsedResult commands
   where
     parsedResult =
       runIdentity $
@@ -294,7 +364,12 @@ dropFlagArg flagsToDrop Command {name, arguments, flags} = Command name filtered
   where
     idsToDrop =
       Set.fromList
-        [getValueId fId arguments | CmdPart f fId <- flags, f `elem` flagsToDrop, not (hasInlineValue fId)]
+        [ valueId
+          | CmdPart f fId <- flags,
+            f `elem` flagsToDrop,
+            not (hasInlineValue fId),
+            Just valueId <- [nextArgId fId arguments]
+        ]
     hasInlineValue fId = or ["=" `Text.isInfixOf` a | CmdPart a aId <- arguments, aId == fId]
     filteredArgs = [arg | arg@(CmdPart _ aId) <- arguments, not (aId `Set.member` idsToDrop)]
 
@@ -304,11 +379,17 @@ dropFlagArg flagsToDrop Command {name, arguments, flags} = Command name filtered
 getFlagArg :: Text.Text -> Command -> [Text.Text]
 getFlagArg flag Command {arguments, flags} = extractArgs
   where
-    idsToGet = Set.fromList [getValueId fId arguments | CmdPart f fId <- flags, f == flag]
+    idsToGet = Set.fromList [valueId | CmdPart f fId <- flags, f == flag, Just valueId <- [nextArgId fId arguments]]
     extractArgs = [arg | (CmdPart arg aId) <- arguments, aId `Set.member` idsToGet]
 
-getValueId :: Int -> [CmdPart] -> Int
-getValueId fId flags = foldl min (maxBound :: Int) $ filter (> fId) $ map partId flags
+-- | The id of the first argument after the one with the given id, which is
+-- where a flag's separate value would be. 'Nothing' if the flag is the last
+-- argument.
+nextArgId :: Int -> [CmdPart] -> Maybe Int
+nextArgId fId args =
+  case filter (> fId) (map partId args) of
+    [] -> Nothing
+    ids -> Just (minimum ids)
 
 -- | Check if a command contains a program call in the Run instruction
 usingProgram :: Text.Text -> ParsedShell -> Bool

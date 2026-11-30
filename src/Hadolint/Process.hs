@@ -4,7 +4,6 @@ import Hadolint.Config.Configuration (Configuration (..))
 import Hadolint.Rule (CheckFailure (..), Failures, Rule, RuleCode)
 import Language.Docker.Syntax
 import qualified Control.Foldl as Foldl
-import qualified Data.IntMap.Strict as SMap
 import qualified Data.Sequence as Seq
 import qualified Data.Set as Set
 import qualified Data.Text as Text
@@ -87,9 +86,9 @@ import qualified Hadolint.Shell as Shell
 
 data AnalisisResult = AnalisisResult
   { -- | The set of ignored rules per line
-    ignored :: SMap.IntMap (Set.Set RuleCode),
+    ignored :: Hadolint.Pragma.LineIgnores,
     -- | The set of ignored rules per build stage
-    stageIgnored :: SMap.IntMap (Set.Set RuleCode),
+    stageIgnored :: Hadolint.Pragma.StageIgnores,
     -- | The set of globally ignored rules
     globalIgnored :: Set.Set RuleCode,
     -- | A set of failures collected for reach rule
@@ -104,23 +103,12 @@ run config dockerfile = Seq.filter shouldKeep failed
     shouldKeep CheckFailure {line, code}
       | disableIgnorePragma config = True
       | otherwise = not $
-          code `Set.member` Set.unions [ ignores line, stageIgnores line, globalIgnores ]
-
-    ignores :: Int -> Set.Set RuleCode
-    ignores line =
-      case SMap.lookup line ignored of
-        Just set -> set
-        _ -> Set.empty
-
-    stageIgnores :: Int -> Set.Set RuleCode
-    stageIgnores line = do
-      let ls = 0:[x | x <- SMap.keys stageIgnored, x < line]
-      case SMap.lookup (last ls) stageIgnored of
-        Just set -> set
-        _ -> Set.empty
-
-    globalIgnores :: Set.Set RuleCode
-    globalIgnores = globalIgnored
+          code `Set.member`
+            Set.unions
+              [ Hadolint.Pragma.ignoredOnLine line ignored,
+                Hadolint.Pragma.ignoredInStageOf line stageIgnored,
+                globalIgnored
+              ]
 
 analyze ::
   Configuration ->
