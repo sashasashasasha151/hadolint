@@ -1,6 +1,7 @@
 module Hadolint.Formatter
   ( OutputFormat (..),
     Result (..),
+    Outcome (..),
     write,
     readMaybeOutputFormat,
   )
@@ -52,13 +53,23 @@ write :: Foldable f =>
 write paths formats nocolor filePathInReport allResults =
   mapM_ writePath ziplist
   where
-    ziplist = zipWithDef "-" TTY paths formats
-    writePath ( p, f ) =
-      if p == "-" then hWrite stdout f nocolor filePathInReport allResults
-      else withFile p WriteMode (\h -> hWrite h f nocolor filePathInReport allResults)
+    ziplist = zipWithDef Stdout TTY (map toDestination paths) formats
+    writePath ( Stdout, f ) = hWrite stdout f nocolor filePathInReport allResults
+    writePath ( OutputFile p, f ) =
+      withFile p WriteMode (\h -> hWrite h f nocolor filePathInReport allResults)
 
 
-zipWithDef :: FilePath -> OutputFormat -> [FilePath] -> [OutputFormat] -> [(FilePath, OutputFormat)]
+-- | Where one report goes. On the command line, @-@ stands for 'Stdout'.
+data Destination
+  = Stdout
+  | OutputFile FilePath
+
+toDestination :: FilePath -> Destination
+toDestination "-" = Stdout
+toDestination path = OutputFile path
+
+
+zipWithDef :: Destination -> OutputFormat -> [Destination] -> [OutputFormat] -> [(Destination, OutputFormat)]
 zipWithDef defP defF []     []     = [(defP, defF)]
 zipWithDef defP _    []     [f]    = [(defP, f)]
 zipWithDef _    defF [p]    []     = [(p, defF)]

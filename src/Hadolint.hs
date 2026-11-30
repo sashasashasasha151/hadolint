@@ -10,7 +10,8 @@ module Hadolint
     DLSeverity (..),
     LabelSchema,
     LabelName,
-    LabelType(..)
+    LabelType(..),
+    RegistryPattern (..)
   )
 where
 
@@ -25,4 +26,5 @@ import Hadolint.Rule
     LabelName,
     LabelSchema,
     LabelType (..),
+    RegistryPattern (..),
   )

@@ -1,5 +1,6 @@
 module Hadolint.Rule.DL3057 (rule) where
 
+import qualified Data.Map as Map
 import qualified Data.Sequence as Seq
 import qualified Data.Set as Set
 import qualified Data.Text as Text
@@ -13,10 +14,18 @@ data StageID = StageID
     line :: Linenumber
   } deriving (Show, Eq, Ord)
 
+-- | Whether a stage has a HEALTHCHECK (or inherits one). Every stage seen has
+-- exactly one status.
+data StageStatus = Good | Bad
+  deriving (Eq, Show)
+
 data Acc
-  = Acc StageID (Set.Set StageID) (Set.Set StageID)
+  = Acc StageID (Map.Map StageID StageStatus)
   | Empty
   deriving (Show)
+
+stagesWith :: StageStatus -> Map.Map StageID StageStatus -> Set.Set StageID
+stagesWith status = Map.keysSet . Map.filter (== status)
 
 rule :: Rule args
 rule = veryCustomRule check (emptyState Empty) markFailures
@@ -41,34 +50,29 @@ rule = veryCustomRule check (emptyState Empty) markFailures
     check _ state _ = state
 
     markFailures :: State Acc -> Failures
-    markFailures (State fails (Acc _ _ b)) = Set.foldl' (Seq.|>) fails (Set.map makeFail b)
+    markFailures (State fails (Acc _ stages)) =
+      Set.foldl' (Seq.|>) fails (Set.map makeFail (stagesWith Bad stages))
     markFailures st = failures st
     makeFail (StageID _ _ line) = CheckFailure {..}
 {-# INLINEABLE rule #-}
 
 currentStage :: Text.Text -> StageID -> Acc -> Acc
-currentStage src stageid (Acc _ g b)
-    | not $ Set.null (Set.filter (predicate src) g) = Acc stageid (g |> Set.insert stageid) b
-    | otherwise = Acc stageid g (b |> Set.insert stageid)
+currentStage src stageid (Acc _ stages)
+    | not $ Set.null (Set.filter (predicate src) (stagesWith Good stages)) =
+        Acc stageid (stages |> Map.insert stageid Good)
+    | otherwise = Acc stageid (stages |> Map.insert stageid Bad)
   where
     predicate n0 StageID {name = n1} = n1 == n0
-currentStage _ stageid Empty = Acc stageid Set.empty (Set.singleton stageid)
+currentStage _ stageid Empty = Acc stageid (Map.singleton stageid Bad)
 
 goodStage :: Acc -> Acc
-goodStage (Acc stageid g b) = do
-  let nowGood = recurseGood b stageid
-  let good =
-        g
-          |> Set.union nowGood
-          |> Set.insert stageid
-      bad =
-        b
-          |> flip Set.difference nowGood
-          |> Set.delete stageid
+goodStage (Acc stageid stages) =
+  let nowGood = recurseGood (stagesWith Bad stages) stageid
    in Acc
         stageid
-        good
-        bad
+        ( Set.foldr (`Map.insert` Good) stages nowGood
+            |> Map.insert stageid Good
+        )
   where
     predicate StageID { src = s1 } StageID { name = n1 } = n1 == s1
 

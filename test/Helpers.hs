@@ -4,7 +4,7 @@ import Control.Monad (unless, when)
 import qualified Data.ByteString.Lazy.Char8 as BSC
 import Data.Aeson hiding (Result)
 import Hadolint (Configuration (..), OutputFormat (..), write)
-import Hadolint.Formatter.Format (Result (..))
+import Hadolint.Formatter.Format (Outcome (..), Result (..))
 import Hadolint.Formatter.TTY (formatCheck)
 import Hadolint.Rule (CheckFailure (..), Failures, RuleCode (..))
 import Language.Docker.Parser
@@ -143,7 +143,7 @@ assertFormatter ::
   Assertion
 assertFormatter format failures expectation = do
   let results =
-        NonEmpty.fromList [Result "<string>" mempty (Seq.fromList failures)]
+        NonEmpty.fromList [Result "<string>" (Linted (Seq.fromList failures))]
   (cap, _) <- capture
                 (write [] [format] ?noColor (Just "<string>") results)
   cap `shouldBe` expectation
@@ -156,7 +156,7 @@ assertFormatterJson
   Assertion
 assertFormatterJson format failures expectation = do
   let results =
-        NonEmpty.fromList [ Result "<string>" mempty (Seq.fromList failures) ]
+        NonEmpty.fromList [ Result "<string>" (Linted (Seq.fromList failures)) ]
   (cap, _) <- capture
                 (write [] [format] ?noColor (Just "<string>") results)
   decode (BSC.pack cap) `shouldBe` Just expectation
@@ -169,7 +169,7 @@ assertFormatterXML
   Assertion
 assertFormatterXML format failures expectation = do
   let results =
-        NonEmpty.fromList [ Result "<string>" mempty (Seq.fromList failures) ]
+        NonEmpty.fromList [ Result "<string>" (Linted (Seq.fromList failures)) ]
   (cap, _) <- capture
                 (write [] [format] ?noColor (Just "<string>") results)
   dropClock (XML.parseLBS_ XML.def (BSC.pack cap)) `shouldBe` dropClock expectation

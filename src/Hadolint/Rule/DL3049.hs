@@ -17,10 +17,24 @@ data StageID = StageID
   }
   deriving (Eq, Ord, Show)
 
+-- | What is known about a stage so far. Every stage seen has exactly one.
+data StageStatus
+  = -- | The stage defines the label, or inherits it from a good stage.
+    Good
+  | -- | The stage lacks the label, but a later stage that copies from it
+    -- defines it, so it is not reported.
+    Silent
+  | -- | The stage lacks the label and will be reported.
+    Bad
+  deriving (Eq, Show)
+
 data Acc
-  = Acc StageID (Set.Set StageID) (Set.Set StageID) (Set.Set StageID)
+  = Acc StageID (Map.Map StageID StageStatus)
   | Empty
   deriving (Show)
+
+stagesWith :: StageStatus -> Map.Map StageID StageStatus -> Set.Set StageID
+stagesWith status = Map.keysSet . Map.filter (== status)
 
 -- missingLabelRule
 --
@@ -45,17 +59,18 @@ missingLabelRule label = veryCustomRule check (emptyState Empty) markFailure
     check _ state _ = state
 
     markFailure :: State Acc -> Failures
-    markFailure (State fails (Acc _ _ _ b)) = Set.foldl' (Seq.|>) fails (Set.map markFail b)
+    markFailure (State fails (Acc _ stages)) =
+      Set.foldl' (Seq.|>) fails (Set.map markFail (stagesWith Bad stages))
     markFailure st = failures st
 
     markFail (StageID _ line) = CheckFailure {..}
 
 currentStage :: StageID -> Acc -> Acc
-currentStage stageid Empty = Acc stageid Set.empty Set.empty (Set.singleton stageid)
-currentStage stageid (Acc _ g s b)
-  | not $ Set.null (Set.filter (predicate stageid) g) =
-      Acc stageid (g |> Set.insert stageid) s b
-  | otherwise = Acc stageid g s (b |> Set.insert stageid)
+currentStage stageid Empty = Acc stageid (Map.singleton stageid Bad)
+currentStage stageid (Acc _ stages)
+  | not $ Set.null (Set.filter (predicate stageid) (stagesWith Good stages)) =
+      Acc stageid (stages |> Map.insert stageid Good)
+  | otherwise = Acc stageid (stages |> Map.insert stageid Bad)
   where
     predicate (StageID _ _) (StageID BaseImage {alias = Nothing} _) = False
     predicate (StageID BaseImage {image} _) (StageID BaseImage {alias = Just als} _) =
@@ -63,20 +78,19 @@ currentStage stageid (Acc _ g s b)
 
 markGood :: Acc -> Acc
 markGood Empty = Empty
-markGood (Acc stageid good silent bad) =
-  Acc stageid (good |> Set.insert stageid) (silent |> Set.delete stageid) (bad |> Set.delete stageid)
+markGood (Acc stageid stages) = Acc stageid (stages |> Map.insert stageid Good)
 
 markSilentByAlias :: Text.Text -> Acc -> Acc
 markSilentByAlias _ Empty = Empty
-markSilentByAlias silentname (Acc stageid good silent bad) =
-  Acc stageid good (silent |> Set.union stages) (bad |> remove stages)
+markSilentByAlias silentname (Acc stageid stages) =
+  Acc stageid (Map.mapWithKey silence stages)
   where
-    stages = Set.filter byName bad
+    silence sid Bad | byName sid = Silent
+    silence _ status = status
     byName (StageID BaseImage {alias = Nothing} _) = False
     byName (StageID BaseImage {alias = Just als} _) = unImageAlias als == silentname
-    remove set fromThis = Set.difference fromThis set
 
 getCurrentStageName :: State Acc -> Text.Text
-getCurrentStageName (State _ (Acc (StageID BaseImage {image, alias = Nothing} _) _ _ _)) = imageName image
-getCurrentStageName (State _ (Acc (StageID BaseImage {alias = Just als} _) _ _ _)) = unImageAlias als
+getCurrentStageName (State _ (Acc (StageID BaseImage {image, alias = Nothing} _) _)) = imageName image
+getCurrentStageName (State _ (Acc (StageID BaseImage {alias = Just als} _) _)) = unImageAlias als
 getCurrentStageName _ = ""

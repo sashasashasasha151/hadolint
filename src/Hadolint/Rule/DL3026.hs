@@ -3,11 +3,11 @@ module Hadolint.Rule.DL3026 (rule) where
 import qualified Data.Maybe as Maybe
 import qualified Data.Set as Set
 import Data.String ( IsString(..) )
-import Data.Text (Text, pack, unpack, drop, dropEnd, isSuffixOf, isPrefixOf)
+import Data.Text (pack, unpack, drop, dropEnd, isSuffixOf, isPrefixOf)
 import Hadolint.Rule
 import Language.Docker.Syntax
 
-rule :: Set.Set Registry -> Rule args
+rule :: Set.Set RegistryPattern -> Rule args
 rule allowed = customRule check (emptyState Set.empty)
   where
     code = "DL3026"
@@ -41,17 +41,18 @@ rule allowed = customRule check (emptyState Set.empty)
     doCheck st img = Set.member (toImageAlias img) st || Set.null allowed || isAllowed img
 
     toImageAlias = Just . ImageAlias . imageName
-    isAllowed Image {registryName = Just registry} = isRegistryAllowed (unRegistry registry)
+    isAllowed Image {registryName = Just registry} = isRegistryAllowed registry
     isAllowed Image {registryName = Nothing, imageName} =
       imageName == "scratch"
         || isRegistryAllowed "docker.io"
         || isRegistryAllowed "hub.docker.com"
 
-    isRegistryAllowed registry = any (\p -> matchRegistry (unRegistry p) registry) allowed
+    isRegistryAllowed registry = any (`matchRegistry` registry) allowed
 {-# INLINEABLE rule #-}
 
-matchRegistry :: Text -> Text -> Bool
-matchRegistry allow registry
+-- | Whether the registry of an image matches a trusted registry pattern.
+matchRegistry :: RegistryPattern -> Registry -> Bool
+matchRegistry (RegistryPattern allow) (Registry registry)
   | allow == star = True
   | star `isPrefixOf` allow = Data.Text.drop 1 allow `isSuffixOf` registry
   | star `isSuffixOf` allow = Data.Text.dropEnd 1 allow `isPrefixOf` registry

@@ -84,6 +84,16 @@ instance Pretty RuleCode where
   pretty rc = pretty $ show rc
 
 
+-- | An entry of the trusted registries list. Unlike a 'Registry' (the
+-- registry an image is pulled from), it is a pattern: @*@ matches every
+-- registry, @*.example.com@ matches by suffix, @example.*@ by prefix, and
+-- anything else must match exactly (see "Hadolint.Rule.DL3026").
+newtype RegistryPattern = RegistryPattern {unRegistryPattern :: Text}
+  deriving (Eq, Ord, Show)
+
+instance IsString RegistryPattern where
+  fromString = RegistryPattern . Text.pack
+
 data CheckFailure = CheckFailure
   { code :: RuleCode,
     severity :: DLSeverity,

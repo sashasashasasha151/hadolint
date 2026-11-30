@@ -12,7 +12,7 @@ import Language.Docker.Syntax
 data Acc
   = Acc
       { stageIdx :: Int,
-        stageAliases :: Map.Map Int Text.Text,
+        stageAliases :: Map.Map Int (Maybe ImageAlias),  -- Nothing: the stage has no alias
         envs :: Map.Map Int (Set.Set Text.Text),
         args :: Set.Set Text.Text
       }
@@ -145,7 +145,7 @@ registerEnvs :: Pairs -> Acc -> Acc
 registerEnvs pairs Empty =
   Acc
     { stageIdx = 0,
-      stageAliases = Map.singleton 0 (Text.pack ""),
+      stageAliases = Map.singleton 0 Nothing,
       envs = Map.singleton 0 (Set.fromList (map fst pairs)),
       args = Set.empty
     }
@@ -163,7 +163,7 @@ registerArg :: Text.Text -> Acc -> Acc
 registerArg arg Empty =
   Acc
     { stageIdx = 0,
-      stageAliases = Map.singleton 0 (Text.pack ""),
+      stageAliases = Map.singleton 0 Nothing,
       envs = Map.singleton 0 Set.empty,
       args = Set.singleton arg
     }
@@ -179,32 +179,29 @@ newStage :: BaseImage -> Acc -> Acc
 newStage (BaseImage _ _ _ Nothing _) Empty =
   Acc
     { stageIdx = 1,
-      stageAliases = Map.singleton 1 (Text.pack ""),
+      stageAliases = Map.singleton 1 Nothing,
       envs = Map.singleton 1 Set.empty,
       args = Set.empty
     }
 newStage (BaseImage _ _ _ (Just alias) _) Empty =
   Acc
     { stageIdx = 1,
-      stageAliases = Map.singleton 1 (unImageAlias alias),
+      stageAliases = Map.singleton 1 (Just alias),
       envs = Map.singleton 1 Set.empty,
       args = Set.empty
     }
 newStage (BaseImage image _ _ alias _) (Acc stageIdx stageAliases envs args) =
   Acc
     { stageIdx = stageIdx + 1,
-      stageAliases = Map.insert (stageIdx + 1) (als alias) stageAliases,
+      stageAliases = Map.insert (stageIdx + 1) alias stageAliases,
       envs = Map.insert (stageIdx + 1) (stageEnvs stageIdxOfAlias) envs,
       args
     }
   where
-    als :: Maybe ImageAlias -> Text.Text
-    als Nothing = Text.pack ""
-    als (Just a) = unImageAlias a
 
     stageIdxOfAlias :: Int
     stageIdxOfAlias = do
-      let l = Map.toList (Map.filter (== imageName image) stageAliases)
+      let l = Map.toList (Map.filter (== Just (ImageAlias (imageName image))) stageAliases)
        in case l of
             [] -> stageIdx + 1
             x : _ -> fst x
