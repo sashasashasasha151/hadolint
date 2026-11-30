@@ -1,3 +1,7 @@
+-- Field names of the multi-constructor state types below are not usable as
+-- (partial) selector functions, only in patterns and record construction.
+{-# LANGUAGE NoFieldSelectors #-}
+
 module Hadolint.Rule.DL3010 (rule) where
 
 import Data.Foldable (toList)
@@ -34,10 +38,10 @@ rule = veryCustomRule check (emptyState Empty) markFailures
       | otherwise = st
     check _ st _ = st
 
-    markFailures :: State Acc -> Failures
-    markFailures (State fails (Acc _ e)) =
-      Set.foldl' (Seq.|>) fails (Set.map makeFail e)
-    markFailures st = failures st
+    markFailures :: Acc -> Failures
+    markFailures (Acc _ e) =
+      Set.foldl' (Seq.|>) Seq.empty (Set.map makeFail e)
+    markFailures Empty = Seq.empty
 
     makeFail :: (Linenumber, Text.Text) -> CheckFailure
     makeFail (line, _) = CheckFailure {..}

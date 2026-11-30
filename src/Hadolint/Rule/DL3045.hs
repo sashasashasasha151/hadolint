@@ -1,3 +1,7 @@
+-- Field names of the multi-constructor state types below are not usable as
+-- (partial) selector functions, only in patterns and record construction.
+{-# LANGUAGE NoFieldSelectors #-}
+
 module Hadolint.Rule.DL3045 (rule) where
 
 import qualified Data.Char as Char

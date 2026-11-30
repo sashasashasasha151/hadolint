@@ -1,3 +1,7 @@
+-- Field names of the multi-constructor state types below are not usable as
+-- (partial) selector functions, only in patterns and record construction.
+{-# LANGUAGE NoFieldSelectors #-}
+
 module Hadolint.Rule.DL3059 (rule) where
 
 import Hadolint.Rule
@@ -22,14 +26,15 @@ rule = customRule check (emptyState Empty)
     severity = DLInfoC
     message = "Multiple consecutive `RUN` instructions. Consider consolidation."
 
-    check line st (Run (RunArgs ar fl))
-      | state st == Empty =
-          st |> modify (remember fl (foldArguments countCommands ar))
-      | flags (state st) /= fl =
-          st |> modify (remember fl (foldArguments countCommands ar))
-      | foldArguments countCommands ar > 2 || count (state st) > 2 =
-          st |> modify (remember fl (foldArguments countCommands ar))
-      | otherwise = st |> addFail CheckFailure {..}
+    check line st (Run (RunArgs ar fl)) =
+      case state st of
+        -- The previous instruction was a short `RUN` with the same flags.
+        Acc {flags, count}
+          | flags == fl && commands <= 2 && count <= 2 ->
+              st |> addFail CheckFailure {..}
+        _ -> st |> modify (remember fl commands)
+      where
+        commands = foldArguments countCommands ar
     check _ st (Comment _) = st
     check _ st _ = st |> modify reset
 {-# INLINEABLE rule #-}

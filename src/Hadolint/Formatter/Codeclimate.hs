@@ -13,7 +13,7 @@ import qualified Data.ByteString.Char8 as Char8
 import Data.Sequence (Seq)
 import qualified Data.Text as Text
 import GHC.Generics
-import Hadolint.Formatter.Format (Result (..), errorPosition)
+import Hadolint.Formatter.Format (Result (..), errorPosition, reportFileName)
 import Hadolint.Rule (CheckFailure (..), DLSeverity (..), RuleCode (..))
 import System.IO
 import Text.Megaparsec (TraversableStream)
@@ -95,11 +95,9 @@ checkToIssue fileName filePathInReport CheckFailure {..} =
   Issue
     { checkName = unRuleCode code,
       description = message,
-      location = LocLine reportFileName line,
+      location = LocLine (reportFileName fileName filePathInReport) line,
       impact = severityText severity
     }
-  where
-    reportFileName = if null filePathInReport then fileName else getFilePath filePathInReport
 
 severityText :: DLSeverity -> Text.Text
 severityText severity =
@@ -108,7 +106,7 @@ severityText severity =
     DLWarningC -> "major"
     DLInfoC -> "info"
     DLStyleC -> "minor"
-    _ -> ""
+    DLIgnoreC -> ""
 
 generateFingerprint :: Issue -> Char8.ByteString
 generateFingerprint = B16.encode . SHA1.hashlazy . encode
@@ -149,10 +147,3 @@ hWriteGitLab ::
 hWriteGitLab handle results filePathInReport = B.hPutStr handle . encode $ flattened
   where
     flattened = Foldl.fold (Foldl.premap formatGitLabResult Foldl.mconcat) results filePathInReport
-
-getFilePath :: Maybe FilePath -> Text.Text
-getFilePath Nothing = ""
-getFilePath (Just filePath) = toText [filePath]
-
-toText :: [FilePath] -> Text.Text
-toText = foldMap Text.pack

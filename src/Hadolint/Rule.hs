@@ -17,13 +17,18 @@ infixl 0 |>
 (|>) :: a -> (a -> b) -> b
 x |> f = f x
 
+-- | Severity of a rule violation.
+--
+-- The constructor order is significant: the derived 'Ord' puts the most
+-- severe level first, and the exit code check (@severity <= threshold@)
+-- depends on it.
 data DLSeverity
   = DLErrorC
   | DLWarningC
   | DLInfoC
   | DLStyleC
   | DLIgnoreC
-  deriving (Eq, Ord, Show, Generic)
+  deriving (Eq, Ord, Show, Generic, Enum, Bounded)
 
 instance Yaml.FromYAML DLSeverity where
   parseYAML = withSeverity pure
@@ -38,37 +43,35 @@ withSeverity f v@(Yaml.Scalar _ (Yaml.SStr b)) =
     Left _ -> Yaml.typeMismatch "severity" v
 withSeverity _ v = Yaml.typeMismatch "severity" v
 
+-- | The name of a severity, as used in configuration and output. This is the
+-- single definition of the names: parsing ('readEitherSeverity',
+-- 'readMaybeSeverity') and printing ('Pretty') are both derived from it, so
+-- every name that is printed can be parsed back. The case is exhaustive, so
+-- a new constructor must be given a name.
+severityName :: DLSeverity -> Text
+severityName DLErrorC = "error"
+severityName DLWarningC = "warning"
+severityName DLInfoC = "info"
+severityName DLStyleC = "style"
+severityName DLIgnoreC = "ignore"
+
+-- | Every accepted severity name: the canonical names plus the alias "none".
+severityNames :: [(Text, DLSeverity)]
+severityNames =
+  [(severityName s, s) | s <- [minBound .. maxBound]] ++ [("none", DLIgnoreC)]
+
 readEitherSeverity :: Text -> Either String DLSeverity
-readEitherSeverity "error" = Right DLErrorC
-readEitherSeverity "warning" = Right DLWarningC
-readEitherSeverity "info" = Right DLInfoC
-readEitherSeverity "style" = Right DLStyleC
-readEitherSeverity "ignore" = Right DLIgnoreC
-readEitherSeverity "none" = Right DLIgnoreC
-readEitherSeverity t = Left ("Invalid severity: " ++ unpack t)
+readEitherSeverity t =
+  maybe (Left ("Invalid severity: " ++ unpack t)) Right (readMaybeSeverity t)
 
 readMaybeSeverity :: Text -> Maybe DLSeverity
-readMaybeSeverity "error" = Just DLErrorC
-readMaybeSeverity "warning" = Just DLWarningC
-readMaybeSeverity "info" = Just DLInfoC
-readMaybeSeverity "style" = Just DLStyleC
-readMaybeSeverity "ignore" = Just DLIgnoreC
-readMaybeSeverity "none" = Just DLIgnoreC
-readMaybeSeverity _ = Nothing
-
-instance Semigroup DLSeverity where _ <> s2 = s2
-
-instance Monoid DLSeverity where mempty = DLIgnoreC
+readMaybeSeverity t = lookup t severityNames
 
 instance Default DLSeverity where
   def = DLInfoC
 
 instance Pretty DLSeverity where
-  pretty DLErrorC = "error"
-  pretty DLWarningC = "warning"
-  pretty DLInfoC = "info"
-  pretty DLStyleC = "style"
-  pretty DLIgnoreC = "ignore"
+  pretty = pretty . severityName
 
 
 newtype RuleCode = RuleCode {unRuleCode :: Text}
@@ -116,18 +119,27 @@ data LabelType
   | SemVer
   | Spdx
   | Url
-  deriving (Eq, Show)
+  deriving (Eq, Show, Enum, Bounded)
+
+-- | The name of a label type in configuration files and on the command line.
+-- This is the single definition of the names: parsing and printing are both
+-- derived from it.
+labelTypeName :: LabelType -> Text
+labelTypeName Email = "email"
+labelTypeName GitHash = "hash"
+labelTypeName RawText = "text"
+labelTypeName Rfc3339 = "rfc3339"
+labelTypeName SemVer = "semver"
+labelTypeName Spdx = "spdx"
+labelTypeName Url = "url"
 
 readEitherLabelType :: Text -> Either Text LabelType
-readEitherLabelType "email" = Right Email
-readEitherLabelType "hash" = Right GitHash
-readEitherLabelType "text" = Right RawText
-readEitherLabelType "rfc3339" = Right Rfc3339
-readEitherLabelType "semver" = Right SemVer
-readEitherLabelType "spdx" = Right Spdx
-readEitherLabelType "url" = Right Url
-readEitherLabelType "" = Right RawText
-readEitherLabelType t = Left ("invalid label type: " <> t)
+readEitherLabelType t =
+  maybe (Left ("invalid label type: " <> t)) Right (lookup t labelTypeNames)
+  where
+    -- An empty type (as in @--require-label maintainer@) means 'RawText'.
+    labelTypeNames =
+      [(labelTypeName lt, lt) | lt <- [minBound .. maxBound]] ++ [("", RawText)]
 
 instance Yaml.FromYAML LabelType where
   parseYAML = withLabelType pure
@@ -140,13 +152,7 @@ withLabelType f v@(Yaml.Scalar _ (Yaml.SStr b)) =
 withLabelType _ v = Yaml.typeMismatch "labeltype" v
 
 instance Pretty LabelType where
-  pretty RawText = "text"
-  pretty Url = "url"
-  pretty Spdx = "spdx"
-  pretty GitHash = "hash"
-  pretty Rfc3339 = "rfc3339"
-  pretty SemVer = "semver"
-  pretty Email = "email"
+  pretty = pretty . labelTypeName
 
 type LabelSchema = Map.Map LabelName LabelType
 
@@ -206,24 +212,30 @@ customRule ::
   (Linenumber -> State a -> Instruction args -> State a) ->
   State a ->
   Rule args
-customRule step initial = veryCustomRule step initial failures
+customRule step initial = Foldl.Fold (withLineNumber step) initial failures
 
 -- | Similarly to 'customRule', it returns a State a for each step, but it has the ability to run a
--- done callback as the last step of the rule. The done callback can be used to transform the state
--- and mark failures for any arbitrary line in the input. This helper is meant for rules that need
--- to do lookahead. Instead of looking ahead, the state should store the facts and make a decision about
--- them once the input is finished.
+-- done callback as the last step of the rule. The done callback can be used to inspect the final
+-- state and mark failures for any arbitrary line in the input. This helper is meant for rules that
+-- need to do lookahead. Instead of looking ahead, the state should store the facts and make a
+-- decision about them once the input is finished.
+--
+-- The done callback only sees the custom state and only returns the /additional/ failures; they
+-- are appended after the failures collected by the step function. A rule therefore cannot lose
+-- the failures of its steps by accident.
 veryCustomRule ::
   -- | step calculation for the rule. Called for each instruction in the docker file
   -- it must return the state after being modified by the rule
   (Linenumber -> State a -> Instruction args -> State a) ->
   -- | initial state
   State a ->
-  -- | done callaback. It is passed the final accumulated state and it should return all failures
-  -- found by the rule
-  (State a -> Failures) ->
+  -- | done callback. It is passed the final custom state and returns the failures found at the
+  -- end of the input
+  (a -> Failures) ->
   Rule args
-veryCustomRule step = Foldl.Fold (withLineNumber step)
+veryCustomRule step initial done = Foldl.Fold (withLineNumber step) initial finish
+  where
+    finish (State fails st) = fails <> done st
 
 foldArguments :: (a -> b) -> Arguments a -> b
 foldArguments applyRule args =

@@ -1,3 +1,7 @@
+-- Field names of the multi-constructor state types below are not usable as
+-- (partial) selector functions, only in patterns and record construction.
+{-# LANGUAGE NoFieldSelectors #-}
+
 module Hadolint.Rule.DL3009 (rule) where
 
 import Data.Map.Strict qualified as Map
@@ -42,8 +46,8 @@ dl3009 = veryCustomRule check (emptyState Empty) markFailures
     check _ st _ = st
 
     -- Convert the final state into failures
-    markFailures (State fails Empty) = fails
-    markFailures (State _ Acc {..}) = forgets |> Map.foldMapWithKey mapFail
+    markFailures Empty = mempty
+    markFailures Acc {..} = forgets |> Map.foldMapWithKey mapFail
       where
         mapFail line from
           | from == lastFrom = pure CheckFailure {..}

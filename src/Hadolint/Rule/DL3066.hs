@@ -1,3 +1,7 @@
+-- Field names of the multi-constructor state types below are not usable as
+-- (partial) selector functions, only in patterns and record construction.
+{-# LANGUAGE NoFieldSelectors #-}
+
 module Hadolint.Rule.DL3066 (rule) where
 
 import Data.Char qualified as Char
@@ -33,8 +37,8 @@ rule = veryCustomRule check (emptyState Empty) mark
     check _ st (Env pairs) = st |> modify (\acc -> foldr (registerArg . fst) acc pairs)
     check _ st _ = st
 
-    mark (State fails (Acc _ lines _)) = Map.foldl' (Seq.|>) fails (fmap fail lines)
-    mark st = failures st
+    mark (Acc _ lines _) = Map.foldl' (Seq.|>) Seq.empty (fmap fail lines)
+    mark Empty = Seq.empty
 
     fail line = CheckFailure {..}
 {-# INLINEABLE rule #-}

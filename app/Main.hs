@@ -40,13 +40,15 @@ exitProgram conf res
   | all (`noFailure` failureThreshold conf) res = exitSuccess
   | otherwise = exitFailure
 
+-- | The files to lint are passed separately from the command line config, as
+-- a 'NonEmpty' list: 'execute' has already handled the case of no files.
 runLint ::
   CommandlineConfig ->
+  NonEmpty.NonEmpty FilePath ->
   Configuration ->
   IO ()
-runLint cmd conf = do
-  let files = NonEmpty.fromList $ dockerfiles cmd
-      filePathInReport = filePathInReportOption cmd
+runLint cmd files conf = do
+  let filePathInReport = filePathInReportOption cmd
       destinations = output cmd
   res <- Hadolint.lintIO conf files
   write destinations (formats conf) (noColor conf) filePathInReport res
@@ -55,9 +57,10 @@ runLint cmd conf = do
 execute :: CommandlineConfig -> Configuration -> IO ()
 execute CommandlineConfig {showVersion = True} _ =
   putStrLn Hadolint.getVersion >> exitSuccess
-execute CommandlineConfig {dockerfiles = []} _ =
-  putStrLn "Please provide a Dockerfile" >> exitFailure
-execute cmd config = runLint cmd config
+execute cmd config =
+  case NonEmpty.nonEmpty (dockerfiles cmd) of
+    Nothing -> putStrLn "Please provide a Dockerfile" >> exitFailure
+    Just files -> runLint cmd files config
 
 
 main :: IO ()

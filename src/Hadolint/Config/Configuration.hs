@@ -41,42 +41,51 @@ data Configuration =
     }
   deriving (Eq, Show)
 
+-- Note: the instances and functions below construct the records with named
+-- fields rather than positionally. Several fields share a type (five 'Bool's,
+-- five '[RuleCode]'s), so a positional mix-up would still type-check; with
+-- named fields (and 'StrictData', which turns a missing field into an error)
+-- the compiler checks that every field is set, and set from the right source.
 instance Default Configuration where
   def =
     Configuration
-      False
-      False
-      False
-      mempty
-      mempty
-      mempty
-      mempty
-      mempty
-      mempty
-      mempty
-      mempty
-      False
-      False
-      def
+      { noFail = False,
+        noColor = False,
+        verbose = False,
+        formats = mempty,
+        errorRules = mempty,
+        warningRules = mempty,
+        infoRules = mempty,
+        styleRules = mempty,
+        ignoreRules = mempty,
+        allowedRegistries = mempty,
+        labelSchema = mempty,
+        strictLabels = False,
+        disableIgnorePragma = False,
+        failureThreshold = def
+      }
 
 applyPartialConfiguration ::
   Configuration -> PartialConfiguration -> Configuration
 applyPartialConfiguration config partial =
   Configuration
-    (fromMaybe (noFail config) (partialNoFail partial))
-    (fromMaybe (noColor config) (partialNoColor partial))
-    (fromMaybe (verbose config) (partialVerbose partial))
-    (formats config <> partialFormats partial)
-    (errorRules config <> partialErrorRules partial)
-    (warningRules config <> partialWarningRules partial)
-    (infoRules config <> partialInfoRules partial)
-    (styleRules config <> partialStyleRules partial)
-    (ignoreRules config <> partialIgnoreRules partial)
-    (allowedRegistries config <> partialAllowedRegistries partial)
-    (labelSchema config <> partialLabelSchema partial)
-    (fromMaybe (strictLabels config) (partialStrictLabels partial))
-    (fromMaybe (disableIgnorePragma config) (partialDisableIgnorePragma partial))
-    (fromMaybe (failureThreshold config) (partialFailureThreshold partial))
+    { noFail = fromMaybe (noFail config) (partialNoFail partial),
+      noColor = fromMaybe (noColor config) (partialNoColor partial),
+      verbose = fromMaybe (verbose config) (partialVerbose partial),
+      formats = formats config <> partialFormats partial,
+      errorRules = errorRules config <> partialErrorRules partial,
+      warningRules = warningRules config <> partialWarningRules partial,
+      infoRules = infoRules config <> partialInfoRules partial,
+      styleRules = styleRules config <> partialStyleRules partial,
+      ignoreRules = ignoreRules config <> partialIgnoreRules partial,
+      allowedRegistries = allowedRegistries config <> partialAllowedRegistries partial,
+      labelSchema = labelSchema config <> partialLabelSchema partial,
+      strictLabels = fromMaybe (strictLabels config) (partialStrictLabels partial),
+      disableIgnorePragma =
+        fromMaybe (disableIgnorePragma config) (partialDisableIgnorePragma partial),
+      failureThreshold =
+        fromMaybe (failureThreshold config) (partialFailureThreshold partial)
+    }
 
 instance Pretty Configuration where
   pretty c =
@@ -147,42 +156,49 @@ data PartialConfiguration =
   deriving (Eq, Show)
 
 
+-- | Combining two partial configurations: settings with a single value are
+-- right-biased (the right-hand side wins when it is set), list-like settings
+-- are concatenated.
 instance Semigroup PartialConfiguration where
-  PartialConfiguration a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14
-    <> PartialConfiguration b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 =
-      PartialConfiguration
-        (b1 <|> a1)
-        (b2 <|> a2)
-        (b3 <|> a3)
-        (a4 <> b4)
-        (a5 <> b5)
-        (a6 <> b6)
-        (a7 <> b7)
-        (a8 <> b8)
-        (a9 <> b9)
-        (a10 <> b10)
-        (a11 <> b11)
-        (b12 <|> a12)
-        (b13 <|> a13)
-        (a14 <> b14)
+  a <> b =
+    PartialConfiguration
+      { partialNoFail = partialNoFail b <|> partialNoFail a,
+        partialNoColor = partialNoColor b <|> partialNoColor a,
+        partialVerbose = partialVerbose b <|> partialVerbose a,
+        partialFormats = partialFormats a <> partialFormats b,
+        partialErrorRules = partialErrorRules a <> partialErrorRules b,
+        partialWarningRules = partialWarningRules a <> partialWarningRules b,
+        partialInfoRules = partialInfoRules a <> partialInfoRules b,
+        partialStyleRules = partialStyleRules a <> partialStyleRules b,
+        partialIgnoreRules = partialIgnoreRules a <> partialIgnoreRules b,
+        partialAllowedRegistries =
+          partialAllowedRegistries a <> partialAllowedRegistries b,
+        partialLabelSchema = partialLabelSchema a <> partialLabelSchema b,
+        partialStrictLabels = partialStrictLabels b <|> partialStrictLabels a,
+        partialDisableIgnorePragma =
+          partialDisableIgnorePragma b <|> partialDisableIgnorePragma a,
+        partialFailureThreshold =
+          partialFailureThreshold b <|> partialFailureThreshold a
+      }
 
 instance Monoid PartialConfiguration where
   mempty =
     PartialConfiguration
-      Nothing
-      Nothing
-      Nothing
-      mempty
-      mempty
-      mempty
-      mempty
-      mempty
-      mempty
-      mempty
-      mempty
-      Nothing
-      Nothing
-      mempty
+      { partialNoFail = Nothing,
+        partialNoColor = Nothing,
+        partialVerbose = Nothing,
+        partialFormats = mempty,
+        partialErrorRules = mempty,
+        partialWarningRules = mempty,
+        partialInfoRules = mempty,
+        partialStyleRules = mempty,
+        partialIgnoreRules = mempty,
+        partialAllowedRegistries = mempty,
+        partialLabelSchema = mempty,
+        partialStrictLabels = Nothing,
+        partialDisableIgnorePragma = Nothing,
+        partialFailureThreshold = Nothing
+      }
 
 instance Default PartialConfiguration where
   def = mempty
@@ -224,11 +240,22 @@ data OverrideConfig = OverrideConfig
   deriving (Show, Eq, Generic)
 
 instance Semigroup OverrideConfig where
-  OverrideConfig a1 a2 a3 a4 <> OverrideConfig b1 b2 b3 b4 =
-    OverrideConfig (a1 <> b1) (a2 <> b2) (a3 <> b3) (a4 <> b4)
+  a <> b =
+    OverrideConfig
+      { overrideErrorRules = overrideErrorRules a <> overrideErrorRules b,
+        overrideWarningRules = overrideWarningRules a <> overrideWarningRules b,
+        overrideInfoRules = overrideInfoRules a <> overrideInfoRules b,
+        overrideStyleRules = overrideStyleRules a <> overrideStyleRules b
+      }
 
 instance Monoid OverrideConfig where
-  mempty = OverrideConfig mempty mempty mempty mempty
+  mempty =
+    OverrideConfig
+      { overrideErrorRules = mempty,
+        overrideWarningRules = mempty,
+        overrideInfoRules = mempty,
+        overrideStyleRules = mempty
+      }
 
 instance Yaml.FromYAML OverrideConfig where
   parseYAML = Yaml.withMap "OverrideConfig" $ \m -> do

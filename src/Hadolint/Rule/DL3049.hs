@@ -44,9 +44,9 @@ missingLabelRule label = veryCustomRule check (emptyState Empty) markFailure
       | otherwise = state
     check _ state _ = state
 
-    markFailure :: State Acc -> Failures
-    markFailure (State fails (Acc _ _ _ b)) = Set.foldl' (Seq.|>) fails (Set.map markFail b)
-    markFailure st = failures st
+    markFailure :: Acc -> Failures
+    markFailure (Acc _ _ _ b) = Set.foldl' (Seq.|>) Seq.empty (Set.map markFail b)
+    markFailure Empty = Seq.empty
 
     markFail (StageID _ line) = CheckFailure {..}
 

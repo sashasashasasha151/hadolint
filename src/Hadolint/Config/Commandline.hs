@@ -1,3 +1,5 @@
+{-# LANGUAGE ApplicativeDo #-}
+
 module Hadolint.Config.Commandline
   ( CommandlineConfig (..),
     parseCommandline
@@ -16,7 +18,8 @@ import Hadolint.Rule
   ( LabelName,
     LabelType,
     readEitherLabelType,
-    readEitherSeverity
+    readEitherSeverity,
+    severityNames
   )
 import Options.Applicative
   ( Parser,
@@ -50,14 +53,17 @@ data CommandlineConfig =
   deriving (Eq, Show)
 
 parseCommandline :: Parser CommandlineConfig
-parseCommandline =
-  CommandlineConfig
-    <$> parseVersion
-    <*> parseConfigFile
-    <*> parseFiles
-    <*> parseFilePathInReportOption
-    <*> parseOutput
-    <*> parseConfiguration
+parseCommandline = do
+  -- 'configFile' and 'filePathInReportOption' are both 'Maybe FilePath', and
+  -- 'dockerfiles' and 'output' are both lists of paths: binding them by name
+  -- keeps them from being swapped.
+  showVersion <- parseVersion
+  configFile <- parseConfigFile
+  dockerfiles <- parseFiles
+  filePathInReportOption <- parseFilePathInReportOption
+  output <- parseOutput
+  configuration <- parseConfiguration
+  pure CommandlineConfig {..}
   where
     parseVersion = switch (long "version" <> short 'v' <> help "Show version")
 
@@ -94,22 +100,26 @@ parseCommandline =
             )
         )
 
-    parseConfiguration =
-      PartialConfiguration
-        <$> parseNoFail
-        <*> parseNoColor
-        <*> parseVerbose
-        <*> parseOutputFormat
-        <*> parseErrorList
-        <*> parseWarningList
-        <*> parseInfoList
-        <*> parseStyleList
-        <*> parseIgnoreList
-        <*> parseAllowedRegistries
-        <*> parseLabelSchema
-        <*> parseStrictlabels
-        <*> parseDisableIgnorePragma
-        <*> parseFailureThreshold
+    -- Each field is bound by name, so the compiler checks that every option
+    -- feeds the field it belongs to. 'ApplicativeDo' turns this block back
+    -- into a plain applicative chain in the same order, so the help text is
+    -- unchanged.
+    parseConfiguration = do
+      partialNoFail <- parseNoFail
+      partialNoColor <- parseNoColor
+      partialVerbose <- parseVerbose
+      partialFormats <- parseOutputFormat
+      partialErrorRules <- parseErrorList
+      partialWarningRules <- parseWarningList
+      partialInfoRules <- parseInfoList
+      partialStyleRules <- parseStyleList
+      partialIgnoreRules <- parseIgnoreList
+      partialAllowedRegistries <- parseAllowedRegistries
+      partialLabelSchema <- parseLabelSchema
+      partialStrictLabels <- parseStrictlabels
+      partialDisableIgnorePragma <- parseDisableIgnorePragma
+      partialFailureThreshold <- parseFailureThreshold
+      pure PartialConfiguration {..}
 
     -- All optional flags with boolean value must not have a default value. The
     -- optional parser then converts it to Nothing.
@@ -264,14 +274,7 @@ parseCommandline =
                 \ to or above THRESHOLD are violated. Accepted values: [error\
                 \ | warning | info | style | ignore | none] (default: info)"
               <> metavar "THRESHOLD"
-              <> completeWith
-                  [ "error",
-                    "warning",
-                    "info",
-                    "style",
-                    "ignore",
-                    "none"
-                  ]
+              <> completeWith (map (unpack . fst) severityNames)
           )
 
 

@@ -40,9 +40,9 @@ rule = veryCustomRule check (emptyState Empty) markFailures
     check _ state (Healthcheck _) = state |> modify goodStage
     check _ state _ = state
 
-    markFailures :: State Acc -> Failures
-    markFailures (State fails (Acc _ _ b)) = Set.foldl' (Seq.|>) fails (Set.map makeFail b)
-    markFailures st = failures st
+    markFailures :: Acc -> Failures
+    markFailures (Acc _ _ b) = Set.foldl' (Seq.|>) Seq.empty (Set.map makeFail b)
+    markFailures Empty = Seq.empty
     makeFail (StageID _ _ line) = CheckFailure {..}
 {-# INLINEABLE rule #-}
 

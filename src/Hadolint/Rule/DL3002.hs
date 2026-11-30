@@ -31,8 +31,8 @@ rule = veryCustomRule check (emptyState Empty) markFailures
     isRoot user =
       Text.isPrefixOf "root:" user || Text.isPrefixOf "0:" user || user == "root" || user == "0"
 
-    markFailures (State fails (Acc _ st)) = Map.foldl' (Seq.|>) fails (fmap makeFail st)
-    markFailures st = failures st
+    markFailures (Acc _ st) = Map.foldl' (Seq.|>) Seq.empty (fmap makeFail st)
+    markFailures Empty = Seq.empty
     makeFail line = CheckFailure {..}
 {-# INLINEABLE rule #-}
 

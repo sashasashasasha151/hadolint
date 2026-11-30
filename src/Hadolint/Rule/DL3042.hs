@@ -1,9 +1,13 @@
+-- Field names of the multi-constructor state types below are not usable as
+-- (partial) selector functions, only in patterns and record construction.
+{-# LANGUAGE NoFieldSelectors #-}
+
 module Hadolint.Rule.DL3042 (rule) where
 
 import Data.List (isInfixOf)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
-import Data.Maybe (fromMaybe, isNothing, isJust, fromJust)
+import Data.Maybe (fromMaybe)
 import qualified Data.Set as Set
 import Data.Text (Text)
 import qualified Data.Text as Text
@@ -112,13 +116,12 @@ registerEnv pairs Acc {..}
     Acc {current, noCacheMap = Map.insert current True noCacheMap}
   | otherwise = Acc {..}
 
+-- | Whether the first PIP_NO_CACHE_DIR among the pairs has a truthy value.
 pipNoCacheDirSet :: Pairs -> Bool
-pipNoCacheDirSet [] = False
-pipNoCacheDirSet pairs
-  | isNothing (lookup "PIP_NO_CACHE_DIR" pairs) = False
-  | val <- lookup "PIP_NO_CACHE_DIR" pairs,
-    isJust val && fromJust val `notElem` truthy = False
-  | otherwise = True
+pipNoCacheDirSet pairs =
+  case lookup "PIP_NO_CACHE_DIR" pairs of
+    Just val -> val `elem` truthy
+    Nothing -> False
 
 truthy :: Set.Set Text
 truthy = Set.fromList ["1", "true", "True", "TRUE", "on", "On", "ON", "yes", "Yes", "YES"]

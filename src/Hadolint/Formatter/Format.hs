@@ -9,6 +9,8 @@ module Hadolint.Formatter.Format
     severityText,
     stripNewlines,
     readMaybeOutputFormat,
+    outputFormatName,
+    reportFileName,
     toResult,
   )
 where
@@ -38,25 +40,25 @@ data OutputFormat
   | Sarif
   | SonarQube
   | TTY
-  deriving (Eq, Show)
+  deriving (Eq, Show, Enum, Bounded)
+
+-- | The name used to select an output format. This is the single definition
+-- of the names: 'readMaybeOutputFormat' and 'Pretty' are both derived from
+-- it.
+outputFormatName :: OutputFormat -> Text
+outputFormatName Checkstyle = "checkstyle"
+outputFormatName Codacy = "codacy"
+outputFormatName CodeclimateJson = "codeclimate"
+outputFormatName GitLabCodeclimateJson = "gitlab_codeclimate"
+outputFormatName Gnu = "gnu"
+outputFormatName JUnit = "junit"
+outputFormatName Json = "json"
+outputFormatName Sarif = "sarif"
+outputFormatName SonarQube = "sonarqube"
+outputFormatName TTY = "tty"
 
 instance Pretty OutputFormat where
-  pretty Checkstyle = "checkstyle"
-  pretty Codacy = "codacy"
-  pretty CodeclimateJson = "codeclimate"
-  pretty GitLabCodeclimateJson = "gitlab_codeclimate"
-  pretty Gnu = "gnu"
-  pretty JUnit = "junit"
-  pretty Json = "json"
-  pretty Sarif = "sarif"
-  pretty SonarQube = "sonarqube"
-  pretty TTY = "tty"
-
-instance Semigroup OutputFormat where
-  _ <> f = f
-
-instance Monoid OutputFormat where
-  mempty = TTY
+  pretty = pretty . outputFormatName
 
 instance FromYAML OutputFormat where
   parseYAML = withOutputFormat pure
@@ -75,17 +77,8 @@ instance Default OutputFormat where
   def = TTY
 
 readMaybeOutputFormat :: Text -> Maybe OutputFormat
-readMaybeOutputFormat "checkstyle" = Just Checkstyle
-readMaybeOutputFormat "codacy" = Just Codacy
-readMaybeOutputFormat "codeclimate" = Just CodeclimateJson
-readMaybeOutputFormat "gitlab_codeclimate" = Just GitLabCodeclimateJson
-readMaybeOutputFormat "gnu" = Just Gnu
-readMaybeOutputFormat "junit" = Just JUnit
-readMaybeOutputFormat "json" = Just Json
-readMaybeOutputFormat "sarif" = Just Sarif
-readMaybeOutputFormat "sonarqube" = Just SonarQube
-readMaybeOutputFormat "tty" = Just TTY
-readMaybeOutputFormat _ = Nothing
+readMaybeOutputFormat t =
+  lookup t [(outputFormatName f, f) | f <- [minBound .. maxBound]]
 
 
 data Result s e = Result
@@ -100,6 +93,11 @@ toResult file res =
     Left err -> Result file (Seq.singleton err) mempty
     Right c -> Result file mempty (Seq.unstableSort c)
 
+-- | The file name to show in a report: the @--file-path-in-report@ value when
+-- one was given, otherwise the name of the linted file.
+reportFileName :: Text.Text -> Maybe FilePath -> Text.Text
+reportFileName fileName = maybe fileName Text.pack
+
 severityText :: Hadolint.Rule.DLSeverity -> Text.Text
 severityText s =
   case s of
@@ -107,7 +105,8 @@ severityText s =
     Hadolint.Rule.DLWarningC -> "warning"
     Hadolint.Rule.DLInfoC -> "info"
     Hadolint.Rule.DLStyleC -> "style"
-    _ -> ""
+    -- Ignored failures are filtered out before formatting.
+    Hadolint.Rule.DLIgnoreC -> ""
 
 stripNewlines :: String -> String
 stripNewlines =
