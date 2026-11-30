@@ -14,6 +14,7 @@ module Hadolint.Formatter.Format
 where
 
 import Data.Default
+import Data.List (find)
 import Data.Sequence (Seq)
 import Data.Text (Text)
 import Prettyprinter (Pretty, pretty)
@@ -38,19 +39,24 @@ data OutputFormat
   | Sarif
   | SonarQube
   | TTY
-  deriving (Eq, Show)
+  deriving (Eq, Show, Bounded, Enum)
+
+-- | The one place that names each format; parsing ('readMaybeOutputFormat')
+-- and printing ('Pretty') are both derived from it.
+outputFormatName :: OutputFormat -> Text
+outputFormatName Checkstyle = "checkstyle"
+outputFormatName Codacy = "codacy"
+outputFormatName CodeclimateJson = "codeclimate"
+outputFormatName GitLabCodeclimateJson = "gitlab_codeclimate"
+outputFormatName Gnu = "gnu"
+outputFormatName JUnit = "junit"
+outputFormatName Json = "json"
+outputFormatName Sarif = "sarif"
+outputFormatName SonarQube = "sonarqube"
+outputFormatName TTY = "tty"
 
 instance Pretty OutputFormat where
-  pretty Checkstyle = "checkstyle"
-  pretty Codacy = "codacy"
-  pretty CodeclimateJson = "codeclimate"
-  pretty GitLabCodeclimateJson = "gitlab_codeclimate"
-  pretty Gnu = "gnu"
-  pretty JUnit = "junit"
-  pretty Json = "json"
-  pretty Sarif = "sarif"
-  pretty SonarQube = "sonarqube"
-  pretty TTY = "tty"
+  pretty = pretty . outputFormatName
 
 instance Semigroup OutputFormat where
   _ <> f = f
@@ -75,17 +81,8 @@ instance Default OutputFormat where
   def = TTY
 
 readMaybeOutputFormat :: Text -> Maybe OutputFormat
-readMaybeOutputFormat "checkstyle" = Just Checkstyle
-readMaybeOutputFormat "codacy" = Just Codacy
-readMaybeOutputFormat "codeclimate" = Just CodeclimateJson
-readMaybeOutputFormat "gitlab_codeclimate" = Just GitLabCodeclimateJson
-readMaybeOutputFormat "gnu" = Just Gnu
-readMaybeOutputFormat "junit" = Just JUnit
-readMaybeOutputFormat "json" = Just Json
-readMaybeOutputFormat "sarif" = Just Sarif
-readMaybeOutputFormat "sonarqube" = Just SonarQube
-readMaybeOutputFormat "tty" = Just TTY
-readMaybeOutputFormat _ = Nothing
+readMaybeOutputFormat name =
+  find ((== name) . outputFormatName) [minBound .. maxBound]
 
 
 data Result s e = Result
@@ -107,7 +104,7 @@ severityText s =
     Hadolint.Rule.DLWarningC -> "warning"
     Hadolint.Rule.DLInfoC -> "info"
     Hadolint.Rule.DLStyleC -> "style"
-    _ -> ""
+    Hadolint.Rule.DLIgnoreC -> ""
 
 stripNewlines :: String -> String
 stripNewlines =

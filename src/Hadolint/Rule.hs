@@ -17,6 +17,9 @@ infixl 0 |>
 (|>) :: a -> (a -> b) -> b
 x |> f = f x
 
+-- | The order of the constructors is significant: the derived 'Ord' means
+-- "more severe is smaller" and is used for the failure threshold (see
+-- @noFailure@ in @app/Main.hs@). 'DLIgnoreC' (rule switched off) must stay last.
 data DLSeverity
   = DLErrorC
   | DLWarningC
@@ -48,13 +51,7 @@ readEitherSeverity "none" = Right DLIgnoreC
 readEitherSeverity t = Left ("Invalid severity: " ++ unpack t)
 
 readMaybeSeverity :: Text -> Maybe DLSeverity
-readMaybeSeverity "error" = Just DLErrorC
-readMaybeSeverity "warning" = Just DLWarningC
-readMaybeSeverity "info" = Just DLInfoC
-readMaybeSeverity "style" = Just DLStyleC
-readMaybeSeverity "ignore" = Just DLIgnoreC
-readMaybeSeverity "none" = Just DLIgnoreC
-readMaybeSeverity _ = Nothing
+readMaybeSeverity = either (const Nothing) Just . readEitherSeverity
 
 instance Semigroup DLSeverity where _ <> s2 = s2
 
@@ -92,6 +89,10 @@ data CheckFailure = CheckFailure
   }
   deriving (Show, Eq)
 
+-- | NOTE: ordering (and hence 'Set' membership) is by line only, which is
+-- coarser than the derived 'Eq'. DL3049 and DL3057 rely on this to collapse
+-- failures of the same line in a @Set CheckFailure@, and 'Format.toResult'
+-- relies on it to sort by line.
 instance Ord CheckFailure where
   a `compare` b = line a `compare` line b
 

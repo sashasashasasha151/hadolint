@@ -41,12 +41,12 @@ exitProgram conf res
   | otherwise = exitFailure
 
 runLint ::
+  NonEmpty.NonEmpty FilePath ->
   CommandlineConfig ->
   Configuration ->
   IO ()
-runLint cmd conf = do
-  let files = NonEmpty.fromList $ dockerfiles cmd
-      filePathInReport = filePathInReportOption cmd
+runLint files cmd conf = do
+  let filePathInReport = filePathInReportOption cmd
       destinations = output cmd
   res <- Hadolint.lintIO conf files
   write destinations (formats conf) (noColor conf) filePathInReport res
@@ -55,9 +55,10 @@ runLint cmd conf = do
 execute :: CommandlineConfig -> Configuration -> IO ()
 execute CommandlineConfig {showVersion = True} _ =
   putStrLn Hadolint.getVersion >> exitSuccess
-execute CommandlineConfig {dockerfiles = []} _ =
-  putStrLn "Please provide a Dockerfile" >> exitFailure
-execute cmd config = runLint cmd config
+execute cmd@CommandlineConfig {dockerfiles} config =
+  case NonEmpty.nonEmpty dockerfiles of
+    Nothing -> putStrLn "Please provide a Dockerfile" >> exitFailure
+    Just files -> runLint files cmd config
 
 
 main :: IO ()

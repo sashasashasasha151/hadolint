@@ -213,4 +213,4 @@ getDLSeverity s =
     ShellCheck.Interface.WarningC -> DLWarningC
     ShellCheck.Interface.InfoC -> DLInfoC
     ShellCheck.Interface.StyleC -> DLStyleC
-    _ -> DLErrorC
+    ShellCheck.Interface.ErrorC -> DLErrorC
