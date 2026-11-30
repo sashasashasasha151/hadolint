@@ -17,6 +17,10 @@ infixl 0 |>
 (|>) :: a -> (a -> b) -> b
 x |> f = f x
 
+-- | The derived 'Ord' instance is semantic: constructors are listed from most
+-- to least severe, so @a <= cutoff@ means "at least as severe as cutoff"
+-- (see the failure threshold in @app/Main.hs@). Keep 'DLIgnoreC' last; it
+-- marks a failure that is dropped by 'Hadolint.Lint.analyze'.
 data DLSeverity
   = DLErrorC
   | DLWarningC

@@ -1,3 +1,5 @@
+{-# LANGUAGE ApplicativeDo #-}
+
 module Hadolint.Config.Commandline
   ( CommandlineConfig (..),
     parseCommandline
@@ -94,22 +96,22 @@ parseCommandline =
             )
         )
 
-    parseConfiguration =
-      PartialConfiguration
-        <$> parseNoFail
-        <*> parseNoColor
-        <*> parseVerbose
-        <*> parseOutputFormat
-        <*> parseErrorList
-        <*> parseWarningList
-        <*> parseInfoList
-        <*> parseStyleList
-        <*> parseIgnoreList
-        <*> parseAllowedRegistries
-        <*> parseLabelSchema
-        <*> parseStrictlabels
-        <*> parseDisableIgnorePragma
-        <*> parseFailureThreshold
+    parseConfiguration = do
+      partialNoFail <- parseNoFail
+      partialNoColor <- parseNoColor
+      partialVerbose <- parseVerbose
+      partialFormats <- parseOutputFormat
+      partialErrorRules <- parseErrorList
+      partialWarningRules <- parseWarningList
+      partialInfoRules <- parseInfoList
+      partialStyleRules <- parseStyleList
+      partialIgnoreRules <- parseIgnoreList
+      partialAllowedRegistries <- parseAllowedRegistries
+      partialLabelSchema <- parseLabelSchema
+      partialStrictLabels <- parseStrictlabels
+      partialDisableIgnorePragma <- parseDisableIgnorePragma
+      partialFailureThreshold <- parseFailureThreshold
+      pure PartialConfiguration {..}
 
     -- All optional flags with boolean value must not have a default value. The
     -- optional parser then converts it to Nothing.

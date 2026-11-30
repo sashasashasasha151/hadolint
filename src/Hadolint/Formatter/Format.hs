@@ -107,7 +107,7 @@ severityText s =
     Hadolint.Rule.DLWarningC -> "warning"
     Hadolint.Rule.DLInfoC -> "info"
     Hadolint.Rule.DLStyleC -> "style"
-    _ -> ""
+    Hadolint.Rule.DLIgnoreC -> ""
 
 stripNewlines :: String -> String
 stripNewlines =

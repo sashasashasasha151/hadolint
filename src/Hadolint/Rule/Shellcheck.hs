@@ -1,6 +1,7 @@
 module Hadolint.Rule.Shellcheck (rule) where
 
 import qualified Data.Map as Map
+import Data.Maybe (fromMaybe)
 import qualified Data.Set as Set
 import qualified Data.Text as Text
 import Hadolint.Rule
@@ -65,19 +66,13 @@ newStage BaseImage {..} Empty =
     fromAlias Nothing = Map.empty
     fromAlias (Just a) = Map.singleton 0 (unImageAlias a)
 newStage BaseImage {..} Acc {..} =
-  if Map.null (Map.filter (== imageName image) stages)
-  then
-    Acc
-      { opts = defaultOpts,
-        defaultOpts,
-        stageIdx = stageIdx + 1,
-        stageOpts = Map.insert (stageIdx + 1) defaultOpts stageOpts,
-        stages = fromAlias (stageIdx + 1) alias
-      }
-  else do
-  let idx = getIdx getList
-      theOpts = toOpts ( Map.lookup idx stageOpts )
-   in
+  case Map.lookupMin (Map.filter (== imageName image) stages) of
+    -- the base image is not a previous stage: start from the defaults
+    Nothing -> inherit defaultOpts
+    -- inherit from the first stage that has this name
+    Just (idx, _) -> inherit (fromMaybe defaultOpts (Map.lookup idx stageOpts))
+  where
+    inherit theOpts =
       Acc
         { opts = theOpts,
           defaultOpts,
@@ -85,18 +80,9 @@ newStage BaseImage {..} Acc {..} =
           stageOpts = Map.insert (stageIdx + 1) theOpts stageOpts,
           stages = fromAlias (stageIdx + 1) alias
         }
-  where
+
     fromAlias _ Nothing = stages
     fromAlias idx (Just a) = Map.insert idx (unImageAlias a) stages
-
-    getIdx [] = 0
-    getIdx [(k, _)] = k
-    getIdx ((k, _):_:_) = k
-
-    getList = Map.toList (Map.filter (== imageName image) stages)
-
-    toOpts Nothing = defaultOpts
-    toOpts (Just o) = o
 
 addVars :: [Text.Text] -> Acc -> Acc
 addVars vars Empty = do
@@ -213,4 +199,4 @@ getDLSeverity s =
     ShellCheck.Interface.WarningC -> DLWarningC
     ShellCheck.Interface.InfoC -> DLInfoC
     ShellCheck.Interface.StyleC -> DLStyleC
-    _ -> DLErrorC
+    ShellCheck.Interface.ErrorC -> DLErrorC

@@ -97,13 +97,17 @@ hWrite handle results filePathInReport =
 
 toType :: DLSeverity -> Text.Text
 toType DLErrorC = "BUG"
-toType _ = "CODE_SMELL"
+toType DLWarningC = "CODE_SMELL"
+toType DLInfoC = "CODE_SMELL"
+toType DLStyleC = "CODE_SMELL"
+toType DLIgnoreC = "CODE_SMELL"
 
 toSeverity :: DLSeverity -> Text.Text
 toSeverity DLErrorC = "CRITICAL"
 toSeverity DLWarningC = "MAJOR"
 toSeverity DLInfoC = "MINOR"
-toSeverity _ = "INFO"
+toSeverity DLStyleC = "INFO"
+toSeverity DLIgnoreC = "INFO"
 
 getFilePath :: Maybe FilePath -> Text.Text
 getFilePath Nothing = ""
