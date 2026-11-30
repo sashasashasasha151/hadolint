@@ -1,4 +1,54 @@
-module Hadolint.Shell where
+{-# LANGUAGE DerivingStrategies #-}
+{-# LANGUAGE GeneralizedNewtypeDeriving #-}
+
+module Hadolint.Shell
+  ( CmdPart (..)
+  , PartId
+  , Command (..)
+  , ParsedShell
+  , original
+  , parsed
+  , presentCommands
+  , ShellOpts (..)
+  , defaultShellOpts
+  , addVars
+  , setShell
+  , shellcheck
+  , nonPosixShells
+  , shellBasename
+  , hasUnsupportedShebang
+  , parseShell
+  , findCommandsInResult
+  , extractTokensWith
+  , findPipes
+  , hasPipes
+  , allCommands
+  , noCommands
+  , anyCommands
+  , findCommandIndex
+  , findCommandNames
+  , cmdHasArgs
+  , cmdsHaveArgs
+  , cmdHasAllArgs
+  , cmdsHaveAllArgs
+  , isRecursiveRemoval
+  , cmdHasPrefixArg
+  , extractAllArgs
+  , simplify
+  , getArgs
+  , getAllFlags
+  , getArgsNoFlags
+  , hasFlag
+  , countFlag
+  , hasAnyFlag
+  , hasArg
+  , dropFlagArg
+  , getFlagArg
+  , getValueId
+  , usingProgram
+  , isPipInstall
+  )
+where
 
 import Control.Monad.Writer (Writer, execWriter, tell)
 import Data.Functor.Identity (runIdentity)
@@ -35,9 +85,14 @@ import ShellCheck.Checker (checkScript)
 import ShellCheck.Interface
 import ShellCheck.Parser qualified
 
+-- | Identifier of a token in the parsed shell script. It is the ShellCheck
+-- token id, so it is unique per token and increases with source position.
+newtype PartId = PartId Int
+  deriving newtype (Eq, Ord, Show, Num)
+
 data CmdPart = CmdPart
   { arg :: Text,
-    partId :: Int
+    partId :: PartId
   }
   deriving (Eq, Show)
 
@@ -234,7 +289,7 @@ extractAllArgs (T_SimpleCommand _ _ (_ : allArgs)) = map mkPart allArgs
       CmdPart
         (Text.concat . fmap Text.pack $ simplify token)
         (mkId (ShellCheck.AST.getId token))
-    mkId (Id i) = i
+    mkId (Id i) = PartId i
 extractAllArgs _ = []
 
 -- Modified version of ShellCheck.ASTLib.oversimplify
@@ -294,7 +349,7 @@ dropFlagArg flagsToDrop Command {name, arguments, flags} = Command name filtered
   where
     idsToDrop =
       Set.fromList
-        [getValueId fId arguments | CmdPart f fId <- flags, f `elem` flagsToDrop, not (hasInlineValue fId)]
+        [v | CmdPart f fId <- flags, f `elem` flagsToDrop, not (hasInlineValue fId), Just v <- [getValueId fId arguments]]
     hasInlineValue fId = or ["=" `Text.isInfixOf` a | CmdPart a aId <- arguments, aId == fId]
     filteredArgs = [arg | arg@(CmdPart _ aId) <- arguments, not (aId `Set.member` idsToDrop)]
 
@@ -304,11 +359,15 @@ dropFlagArg flagsToDrop Command {name, arguments, flags} = Command name filtered
 getFlagArg :: Text.Text -> Command -> [Text.Text]
 getFlagArg flag Command {arguments, flags} = extractArgs
   where
-    idsToGet = Set.fromList [getValueId fId arguments | CmdPart f fId <- flags, f == flag]
+    idsToGet = Set.fromList [v | CmdPart f fId <- flags, f == flag, Just v <- [getValueId fId arguments]]
     extractArgs = [arg | (CmdPart arg aId) <- arguments, aId `Set.member` idsToGet]
 
-getValueId :: Int -> [CmdPart] -> Int
-getValueId fId flags = foldl min (maxBound :: Int) $ filter (> fId) $ map partId flags
+-- | The id of the first argument that follows the flag with the given id, if
+-- there is one.
+getValueId :: PartId -> [CmdPart] -> Maybe PartId
+getValueId fId parts = case filter (> fId) (map partId parts) of
+  [] -> Nothing
+  ids -> Just (minimum ids)
 
 -- | Check if a command contains a program call in the Run instruction
 usingProgram :: Text.Text -> ParsedShell -> Bool

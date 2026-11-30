@@ -35,8 +35,8 @@ rule = customRule check (emptyState (Acc Nothing False Map.empty))
       | otherwise = st
     check _ st _ = st
 
-    isNonPosixShell (Shell.ParsedShell orig _ _) =
-      any (`Text.isPrefixOf` orig) Shell.nonPosixShells
+    isNonPosixShell script =
+      any (`Text.isPrefixOf` Shell.original script) Shell.nonPosixShells
     hasPipefailOption script =
       not $
         null
