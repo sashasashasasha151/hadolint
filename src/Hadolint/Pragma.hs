@@ -8,12 +8,14 @@ module Hadolint.Pragma
   where
 
 import Data.Functor.Identity (Identity)
+import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Text (Text)
 import Hadolint.Rule (RuleCode (RuleCode))
 import Language.Docker.Syntax
 import Language.Docker.Parser (DockerfileError)
 import qualified Control.Foldl as Foldl
 import qualified Data.IntMap.Strict as Map
+import qualified Data.List.NonEmpty as NonEmpty
 import qualified Data.Set as Set
 import qualified Text.Megaparsec as Megaparsec
 import qualified Text.Megaparsec.Char as Megaparsec
@@ -24,8 +26,8 @@ ignored = Foldl.Fold parse mempty id
   where
     parse acc InstructionPos {instruction = Comment comment, lineNumber = line} =
       case parseIgnorePragma comment of
-        Just ignores@(_ : _) -> Map.insert (line + 1) (Set.fromList . fmap RuleCode $ ignores) acc
-        _ -> acc
+        Just ignores -> Map.insert (line + 1) (ruleSet ignores) acc
+        Nothing -> acc
     parse acc _ = acc
 
 stageIgnored :: Foldl.Fold (InstructionPos Text) (Map.IntMap (Set.Set RuleCode))
@@ -33,8 +35,8 @@ stageIgnored = Foldl.Fold parse mempty id
   where
     parse acc InstructionPos { instruction = Comment comment, lineNumber = line } =
       case parseStageIgnorePragma comment of
-        Just ignores@(_ : _) -> Map.insert (line + 1) ( Set.fromList . fmap RuleCode $ ignores ) acc
-        _ -> acc
+        Just ignores -> Map.insert (line + 1) (ruleSet ignores) acc
+        Nothing -> acc
     parse acc InstructionPos { instruction = From _ , lineNumber = line } =
       case Map.lookup line acc of
         Just _ -> acc
@@ -46,26 +48,31 @@ globalIgnored = Foldl.Fold parse mempty id
   where
     parse acc InstructionPos { instruction = Comment comment } =
       case parseGlobalIgnorePragma comment of
-        Just ignores@(_ : _) -> Set.union ( Set.fromList . fmap RuleCode $ ignores ) acc
-        _ -> acc
+        Just ignores -> Set.union (ruleSet ignores) acc
+        Nothing -> acc
     parse acc _ = acc
 
-parseIgnorePragma :: Text -> Maybe [Text]
+ruleSet :: NonEmpty RuleCode -> Set.Set RuleCode
+ruleSet = Set.fromList . NonEmpty.toList
+
+-- | The rules named by a @# hadolint ignore=...@ comment. A pragma that
+-- parses always names at least one rule, and the type says so.
+parseIgnorePragma :: Text -> Maybe (NonEmpty RuleCode)
 parseIgnorePragma = Megaparsec.parseMaybe ignoreParser
 
-parseStageIgnorePragma :: Text -> Maybe [Text]
+parseStageIgnorePragma :: Text -> Maybe (NonEmpty RuleCode)
 parseStageIgnorePragma = Megaparsec.parseMaybe stageIgnoreParser
 
-parseGlobalIgnorePragma :: Text -> Maybe [Text]
+parseGlobalIgnorePragma :: Text -> Maybe (NonEmpty RuleCode)
 parseGlobalIgnorePragma = Megaparsec.parseMaybe globalIgnoreParser
 
-ignoreParser :: Megaparsec.Parsec DockerfileError Text [Text]
+ignoreParser :: Megaparsec.Parsec DockerfileError Text (NonEmpty RuleCode)
 ignoreParser = hadolintPragma >> ignore
 
-stageIgnoreParser :: Megaparsec.Parsec DockerfileError Text [Text]
+stageIgnoreParser :: Megaparsec.Parsec DockerfileError Text (NonEmpty RuleCode)
 stageIgnoreParser = hadolintPragma >> stage >> ignore
 
-globalIgnoreParser :: Megaparsec.Parsec DockerfileError Text [Text]
+globalIgnoreParser :: Megaparsec.Parsec DockerfileError Text (NonEmpty RuleCode)
 globalIgnoreParser = hadolintPragma >> global >> ignore
 
 hadolintPragma :: Megaparsec.Parsec DockerfileError Text Text
@@ -77,11 +84,16 @@ stage = string "stage" >> spaces1
 global :: Megaparsec.Parsec DockerfileError Text Text
 global = string "global" >> spaces1
 
-ignore :: Megaparsec.Parsec DockerfileError Text [Text]
+ignore :: Megaparsec.Parsec DockerfileError Text (NonEmpty RuleCode)
 ignore = string "ignore" >> spaces >> string "=" >> spaces >> ruleList
 
-ruleList :: Megaparsec.Parsec DockerfileError Text [Text]
-ruleList = Megaparsec.sepBy1 ruleName ( spaces >> string "," >> spaces )
+-- | One or more rule names separated by commas (what @sepBy1@ parses, but
+-- keeping the fact that there is a first one).
+ruleList :: Megaparsec.Parsec DockerfileError Text (NonEmpty RuleCode)
+ruleList = (:|) <$> rule <*> Megaparsec.many (separator >> rule)
+  where
+    rule = RuleCode <$> ruleName
+    separator = spaces >> string "," >> spaces
 
 ruleName :: Megaparsec.ParsecT DockerfileError Text Identity (Megaparsec.Tokens Text)
 ruleName =

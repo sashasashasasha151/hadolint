@@ -1,6 +1,5 @@
 module Hadolint.Rule.DL3057 (rule) where
 
-import qualified Data.Sequence as Seq
 import qualified Data.Set as Set
 import qualified Data.Text as Text
 import Hadolint.Rule
@@ -41,9 +40,10 @@ rule = veryCustomRule check (emptyState Empty) markFailures
     check _ state _ = state
 
     markFailures :: State Acc -> Failures
-    markFailures (State fails (Acc _ _ b)) = Set.foldl' (Seq.|>) fails (Set.map makeFail b)
+    markFailures (State fails (Acc _ _ b)) = addFailsOnLines makeFail (Set.map stageLine b) fails
     markFailures st = failures st
-    makeFail (StageID _ _ line) = CheckFailure {..}
+    makeFail line = CheckFailure {..}
+    stageLine (StageID _ _ line) = line
 {-# INLINEABLE rule #-}
 
 currentStage :: Text.Text -> StageID -> Acc -> Acc

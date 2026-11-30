@@ -1,7 +1,6 @@
 module Hadolint.Rule.DL3049 (rule) where
 
 import Data.Map qualified as Map
-import Data.Sequence qualified as Seq
 import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Hadolint.Rule
@@ -45,10 +44,11 @@ missingLabelRule label = veryCustomRule check (emptyState Empty) markFailure
     check _ state _ = state
 
     markFailure :: State Acc -> Failures
-    markFailure (State fails (Acc _ _ _ b)) = Set.foldl' (Seq.|>) fails (Set.map markFail b)
+    markFailure (State fails (Acc _ _ _ b)) = addFailsOnLines markFail (Set.map stageLine b) fails
     markFailure st = failures st
 
-    markFail (StageID _ line) = CheckFailure {..}
+    markFail line = CheckFailure {..}
+    stageLine (StageID _ line) = line
 
 currentStage :: StageID -> Acc -> Acc
 currentStage stageid Empty = Acc stageid Set.empty Set.empty (Set.singleton stageid)

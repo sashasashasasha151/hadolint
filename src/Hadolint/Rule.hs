@@ -9,6 +9,7 @@ import Prettyprinter (Pretty, pretty)
 import qualified Control.Foldl as Foldl
 import qualified Data.Map as Map
 import qualified Data.Sequence as Seq
+import qualified Data.Set as Set
 import qualified Data.Text as Text
 import qualified Data.YAML as Yaml
 
@@ -23,7 +24,7 @@ data DLSeverity
   | DLInfoC
   | DLStyleC
   | DLIgnoreC
-  deriving (Eq, Ord, Show, Generic)
+  deriving (Eq, Ord, Show, Enum, Bounded, Generic)
 
 instance Yaml.FromYAML DLSeverity where
   parseYAML = withSeverity pure
@@ -38,37 +39,36 @@ withSeverity f v@(Yaml.Scalar _ (Yaml.SStr b)) =
     Left _ -> Yaml.typeMismatch "severity" v
 withSeverity _ v = Yaml.typeMismatch "severity" v
 
+-- | The name of a severity in configuration and verbose output. This is the
+-- only place the names are written down: 'readEitherSeverity' and the
+-- 'Pretty' instance are both derived from it, so a severity that can be
+-- printed can always be read back.
+severityName :: DLSeverity -> Text
+severityName DLErrorC = "error"
+severityName DLWarningC = "warning"
+severityName DLInfoC = "info"
+severityName DLStyleC = "style"
+severityName DLIgnoreC = "ignore"
+
+-- | Finds the value whose name, as given by the naming function, is the
+-- given text. Reading a name back is defined in terms of writing it, so the
+-- two cannot disagree and a new constructor cannot be left out of the reader.
+readByName :: (Bounded a, Enum a) => (a -> Text) -> Text -> Maybe a
+readByName name t = lookup t [(name x, x) | x <- [minBound .. maxBound]]
+
 readEitherSeverity :: Text -> Either String DLSeverity
-readEitherSeverity "error" = Right DLErrorC
-readEitherSeverity "warning" = Right DLWarningC
-readEitherSeverity "info" = Right DLInfoC
-readEitherSeverity "style" = Right DLStyleC
-readEitherSeverity "ignore" = Right DLIgnoreC
-readEitherSeverity "none" = Right DLIgnoreC
-readEitherSeverity t = Left ("Invalid severity: " ++ unpack t)
+readEitherSeverity "none" = Right DLIgnoreC -- alias of "ignore"
+readEitherSeverity t =
+  maybe (Left ("Invalid severity: " ++ unpack t)) Right (readByName severityName t)
 
 readMaybeSeverity :: Text -> Maybe DLSeverity
-readMaybeSeverity "error" = Just DLErrorC
-readMaybeSeverity "warning" = Just DLWarningC
-readMaybeSeverity "info" = Just DLInfoC
-readMaybeSeverity "style" = Just DLStyleC
-readMaybeSeverity "ignore" = Just DLIgnoreC
-readMaybeSeverity "none" = Just DLIgnoreC
-readMaybeSeverity _ = Nothing
-
-instance Semigroup DLSeverity where _ <> s2 = s2
-
-instance Monoid DLSeverity where mempty = DLIgnoreC
+readMaybeSeverity = either (const Nothing) Just . readEitherSeverity
 
 instance Default DLSeverity where
   def = DLInfoC
 
 instance Pretty DLSeverity where
-  pretty DLErrorC = "error"
-  pretty DLWarningC = "warning"
-  pretty DLInfoC = "info"
-  pretty DLStyleC = "style"
-  pretty DLIgnoreC = "ignore"
+  pretty = pretty . severityName
 
 
 newtype RuleCode = RuleCode {unRuleCode :: Text}
@@ -84,6 +84,10 @@ instance Pretty RuleCode where
   pretty rc = pretty $ show rc
 
 
+-- | There is deliberately no 'Ord' instance. Failures are put in order by
+-- line for reporting ('compareLine'), but two different failures on the same
+-- line are not equal, so an instance that only looked at the line would
+-- disagree with 'Eq' and make a @Set CheckFailure@ keep one failure per line.
 data CheckFailure = CheckFailure
   { code :: RuleCode,
     severity :: DLSeverity,
@@ -92,8 +96,9 @@ data CheckFailure = CheckFailure
   }
   deriving (Show, Eq)
 
-instance Ord CheckFailure where
-  a `compare` b = line a `compare` line b
+-- | The order in which failures are reported: by line number only.
+compareLine :: CheckFailure -> CheckFailure -> Ordering
+compareLine a b = line a `compare` line b
 
 
 type Failures = Seq.Seq CheckFailure
@@ -116,18 +121,32 @@ data LabelType
   | SemVer
   | Spdx
   | Url
-  deriving (Eq, Show)
+  deriving (Eq, Show, Enum, Bounded)
+
+-- | The name of a label type in configuration and verbose output. Like
+-- 'severityName', this is the single table that both the reader and the
+-- 'Pretty' instance use.
+labelTypeName :: LabelType -> Text
+labelTypeName Email = "email"
+labelTypeName GitHash = "hash"
+labelTypeName RawText = "text"
+labelTypeName Rfc3339 = "rfc3339"
+labelTypeName SemVer = "semver"
+labelTypeName Spdx = "spdx"
+labelTypeName Url = "url"
 
 readEitherLabelType :: Text -> Either Text LabelType
-readEitherLabelType "email" = Right Email
-readEitherLabelType "hash" = Right GitHash
-readEitherLabelType "text" = Right RawText
-readEitherLabelType "rfc3339" = Right Rfc3339
-readEitherLabelType "semver" = Right SemVer
-readEitherLabelType "spdx" = Right Spdx
-readEitherLabelType "url" = Right Url
-readEitherLabelType "" = Right RawText
-readEitherLabelType t = Left ("invalid label type: " <> t)
+readEitherLabelType "" = Right RawText -- no type given means free text
+readEitherLabelType t =
+  maybe (Left ("invalid label type: " <> t)) Right (readByName labelTypeName t)
+
+-- | Reads one @name:type@ entry of a label schema, as given to
+-- @--require-label@ and in @HADOLINT_REQUIRE_LABELS@. Everything before the
+-- first colon is the label name; a missing type means 'RawText'.
+readEitherLabelSchemaEntry :: Text -> Either Text (LabelName, LabelType)
+readEitherLabelSchemaEntry entry =
+  case Text.breakOn ":" entry of
+    (name, rest) -> (name,) <$> readEitherLabelType (Text.drop 1 rest)
 
 instance Yaml.FromYAML LabelType where
   parseYAML = withLabelType pure
@@ -140,13 +159,7 @@ withLabelType f v@(Yaml.Scalar _ (Yaml.SStr b)) =
 withLabelType _ v = Yaml.typeMismatch "labeltype" v
 
 instance Pretty LabelType where
-  pretty RawText = "text"
-  pretty Url = "url"
-  pretty Spdx = "spdx"
-  pretty GitHash = "hash"
-  pretty Rfc3339 = "rfc3339"
-  pretty SemVer = "semver"
-  pretty Email = "email"
+  pretty = pretty . labelTypeName
 
 type LabelSchema = Map.Map LabelName LabelType
 
@@ -158,6 +171,14 @@ withLineNumber ::
   t2
 withLineNumber f state InstructionPos {instruction, lineNumber} =
   f lineNumber state instruction
+
+-- | Adds one failure for each of the given lines, in ascending order. This is
+-- for rules that only know at the end of the file which lines to report:
+-- they collect the lines in a set, so each line is reported once.
+addFailsOnLines ::
+  (Linenumber -> CheckFailure) -> Set.Set Linenumber -> Failures -> Failures
+addFailsOnLines failOnLine ls fails =
+  Set.foldl' (\acc l -> acc Seq.|> failOnLine l) fails ls
 
 addFail :: CheckFailure -> State a -> State a
 addFail failure state@(State fails _) =
@@ -270,11 +291,10 @@ dropQuotes = Text.dropAround quotes
 -- | Unwraps ONBUILD instructions and applies the rule to the content
 --
 onbuild :: Rule args -> Rule args
-onbuild rule =
-  Foldl.prefilter isOnbuild (Foldl.premap unwrapOnbuild rule)
+onbuild (Foldl.Fold step initial extract) = Foldl.Fold onbuildStep initial extract
   where
-    isOnbuild InstructionPos {instruction = OnBuild {}} = True
-    isOnbuild _ = False
-
-    unwrapOnbuild inst@InstructionPos {instruction = OnBuild i} = inst {instruction = i}
-    unwrapOnbuild inst = inst
+    -- Filtering and unwrapping are one pattern match, so the rule cannot be
+    -- handed an instruction that was not inside an ONBUILD.
+    onbuildStep acc inst@InstructionPos {instruction = OnBuild i} =
+      step acc inst {instruction = i}
+    onbuildStep acc _ = acc

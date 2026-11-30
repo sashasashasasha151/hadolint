@@ -1,5 +1,6 @@
 module Hadolint.Rule.Shellcheck (rule) where
 
+import qualified Data.List.NonEmpty as NonEmpty
 import qualified Data.Map as Map
 import qualified Data.Set as Set
 import qualified Data.Text as Text
@@ -38,18 +39,25 @@ scrule = customRule check (emptyState Empty)
       case Hadolint.Pragma.parseShell com of
         Just sh -> st |> modify (shellPragma sh)
         _ -> st
-    check line st (Run (RunArgs args@(ArgumentsText _) _)) = getFailures line args (state st) |> foldr addFail st
+    check line st (Run (RunArgs args@(ArgumentsText _) _)) =
+      -- Of all the comments ShellCheck makes on one instruction, only the
+      -- last is reported. This used to happen out of sight, in a
+      -- @Set CheckFailure@ whose ordering looked at the line number only.
+      -- It is kept as it was, because fixing it changes results; see
+      -- "Suspected bugs" in INVARIANTS.md.
+      case NonEmpty.nonEmpty (getFailures line args (state st)) of
+        Nothing -> st
+        Just comments -> st |> addFail (NonEmpty.last comments)
     check _ st (Run (RunArgs (ArgumentsList _) _)) = st
     check _ st _ = st
 
     getFailures line args Empty = foldArguments (runShellCheck line Shell.defaultShellOpts) args
-    getFailures line args s = foldArguments (runShellCheck line (opts s)) args
+    getFailures line args Acc {opts} = foldArguments (runShellCheck line opts) args
 
     runShellCheck line options script =
-      Set.fromList
-        [ toFailure line c
-          | c <- Shell.shellcheck options script
-        ]
+      [ toFailure line c
+        | c <- Shell.shellcheck options script
+      ]
 {-# INLINEABLE scrule #-}
 
 newStage :: BaseImage -> Acc -> Acc

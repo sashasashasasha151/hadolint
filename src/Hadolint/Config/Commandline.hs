@@ -1,3 +1,5 @@
+{-# LANGUAGE ApplicativeDo #-}
+
 module Hadolint.Config.Commandline
   ( CommandlineConfig (..),
     parseCommandline
@@ -5,17 +7,17 @@ module Hadolint.Config.Commandline
 where
 
 import Control.Applicative
-import Data.Bifunctor (second)
+import Data.Bifunctor (first)
 import qualified Data.Map as Map
 import qualified Data.Set as Set
 import Data.String (IsString (fromString))
-import Data.Text (Text, pack, unpack, breakOn, drop)
+import Data.Text (Text, pack, unpack)
 import Hadolint.Formatter.Format (readMaybeOutputFormat)
 import Hadolint.Config.Configuration
 import Hadolint.Rule
   ( LabelName,
     LabelType,
-    readEitherLabelType,
+    readEitherLabelSchemaEntry,
     readEitherSeverity
   )
 import Options.Applicative
@@ -94,22 +96,26 @@ parseCommandline =
             )
         )
 
-    parseConfiguration =
-      PartialConfiguration
-        <$> parseNoFail
-        <*> parseNoColor
-        <*> parseVerbose
-        <*> parseOutputFormat
-        <*> parseErrorList
-        <*> parseWarningList
-        <*> parseInfoList
-        <*> parseStyleList
-        <*> parseIgnoreList
-        <*> parseAllowedRegistries
-        <*> parseLabelSchema
-        <*> parseStrictlabels
-        <*> parseDisableIgnorePragma
-        <*> parseFailureThreshold
+    -- Each parser is bound to the name of the field it fills, and the record
+    -- is built from those names (ApplicativeDo keeps this an applicative
+    -- parser). The order of the lines only decides the order of the options
+    -- in the help text, not which option ends up in which field.
+    parseConfiguration = do
+      partialNoFail <- parseNoFail
+      partialNoColor <- parseNoColor
+      partialVerbose <- parseVerbose
+      partialFormats <- parseOutputFormat
+      partialErrorRules <- parseErrorList
+      partialWarningRules <- parseWarningList
+      partialInfoRules <- parseInfoList
+      partialStyleRules <- parseStyleList
+      partialIgnoreRules <- parseIgnoreList
+      partialAllowedRegistries <- parseAllowedRegistries
+      partialLabelSchema <- parseLabelSchema
+      partialStrictLabels <- parseStrictlabels
+      partialDisableIgnorePragma <- parseDisableIgnorePragma
+      partialFailureThreshold <- parseFailureThreshold
+      pure PartialConfiguration {..}
 
     -- All optional flags with boolean value must not have a default value. The
     -- optional parser then converts it to Nothing.
@@ -281,7 +287,4 @@ readSingleLabelSchema :: ReadM SingleLabelSchema
 readSingleLabelSchema = eitherReader $ \s -> labelParser (pack s)
 
 labelParser :: Text -> Either String (LabelName, LabelType)
-labelParser l =
-  case second (readEitherLabelType . Data.Text.drop 1) $ breakOn ":" l of
-    (ln, Right lt) -> Right (ln, lt)
-    (_, Left e) -> Left (unpack e)
+labelParser = first unpack . readEitherLabelSchemaEntry
