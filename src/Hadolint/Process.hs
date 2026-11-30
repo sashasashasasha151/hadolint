@@ -3,7 +3,9 @@ module Hadolint.Process (run) where
 import Hadolint.Config.Configuration (Configuration (..))
 import Hadolint.Rule (CheckFailure (..), Failures, Rule, RuleCode)
 import Language.Docker.Syntax
+import Data.List.NonEmpty (NonEmpty (..))
 import qualified Control.Foldl as Foldl
+import qualified Data.List.NonEmpty as NonEmpty
 import qualified Data.IntMap.Strict as SMap
 import qualified Data.Sequence as Seq
 import qualified Data.Set as Set
@@ -114,8 +116,10 @@ run config dockerfile = Seq.filter shouldKeep failed
 
     stageIgnores :: Int -> Set.Set RuleCode
     stageIgnores line = do
-      let ls = 0:[x | x <- SMap.keys stageIgnored, x < line]
-      case SMap.lookup (last ls) stageIgnored of
+      -- 0 is the sentinel for "before any stage"; the NonEmpty makes
+      -- 'NonEmpty.last' total.
+      let ls = 0 :| [x | x <- SMap.keys stageIgnored, x < line]
+      case SMap.lookup (NonEmpty.last ls) stageIgnored of
         Just set -> set
         _ -> Set.empty
 

@@ -117,9 +117,10 @@ nonPosixShells = ["pwsh", "powershell", "cmd"]
 -- "/usr/bin/bash" and "/bin/bash" both resolve to "bash" just like a bare
 -- "bash" would. This lets shell-name matching (e.g. detecting bash/zsh/ash
 -- for the "-o pipefail" check) work regardless of which absolute path a
--- shell happens to be installed under.
+-- shell happens to be installed under. (Implemented without a partial
+-- function: it is exactly the last element of @Text.splitOn "/"@.)
 shellBasename :: Text.Text -> Text.Text
-shellBasename = last . Text.splitOn "/"
+shellBasename = Text.takeWhileEnd (/= '/')
 
 hasUnsupportedShebang :: Text.Text -> Bool
 hasUnsupportedShebang script =

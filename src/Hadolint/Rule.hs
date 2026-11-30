@@ -1,6 +1,7 @@
 module Hadolint.Rule where
 
 import Data.Default
+import Data.Foldable (find)
 import Data.String (IsString (..))
 import Data.Text (Text, unpack)
 import GHC.Generics (Generic)
@@ -23,7 +24,7 @@ data DLSeverity
   | DLInfoC
   | DLStyleC
   | DLIgnoreC
-  deriving (Eq, Ord, Show, Generic)
+  deriving (Eq, Ord, Show, Generic, Enum, Bounded)
 
 instance Yaml.FromYAML DLSeverity where
   parseYAML = withSeverity pure
@@ -38,23 +39,25 @@ withSeverity f v@(Yaml.Scalar _ (Yaml.SStr b)) =
     Left _ -> Yaml.typeMismatch "severity" v
 withSeverity _ v = Yaml.typeMismatch "severity" v
 
-readEitherSeverity :: Text -> Either String DLSeverity
-readEitherSeverity "error" = Right DLErrorC
-readEitherSeverity "warning" = Right DLWarningC
-readEitherSeverity "info" = Right DLInfoC
-readEitherSeverity "style" = Right DLStyleC
-readEitherSeverity "ignore" = Right DLIgnoreC
-readEitherSeverity "none" = Right DLIgnoreC
-readEitherSeverity t = Left ("Invalid severity: " ++ unpack t)
+-- | The canonical name of a severity. This is the single source of truth for
+-- both parsing ('readMaybeSeverity') and printing ('Pretty'); because it is a
+-- total function over the constructors, adding a constructor without a name is
+-- a compile-time warning, and the reader cannot forget it.
+severityName :: DLSeverity -> Text
+severityName DLErrorC = "error"
+severityName DLWarningC = "warning"
+severityName DLInfoC = "info"
+severityName DLStyleC = "style"
+severityName DLIgnoreC = "ignore"
 
+readEitherSeverity :: Text -> Either String DLSeverity
+readEitherSeverity t =
+  maybe (Left ("Invalid severity: " ++ unpack t)) Right (readMaybeSeverity t)
+
+-- | Inverse of 'severityName', plus the alias @none@ for 'DLIgnoreC'.
 readMaybeSeverity :: Text -> Maybe DLSeverity
-readMaybeSeverity "error" = Just DLErrorC
-readMaybeSeverity "warning" = Just DLWarningC
-readMaybeSeverity "info" = Just DLInfoC
-readMaybeSeverity "style" = Just DLStyleC
-readMaybeSeverity "ignore" = Just DLIgnoreC
 readMaybeSeverity "none" = Just DLIgnoreC
-readMaybeSeverity _ = Nothing
+readMaybeSeverity t = find ((== t) . severityName) [minBound .. maxBound]
 
 instance Semigroup DLSeverity where _ <> s2 = s2
 
@@ -64,11 +67,7 @@ instance Default DLSeverity where
   def = DLInfoC
 
 instance Pretty DLSeverity where
-  pretty DLErrorC = "error"
-  pretty DLWarningC = "warning"
-  pretty DLInfoC = "info"
-  pretty DLStyleC = "style"
-  pretty DLIgnoreC = "ignore"
+  pretty = pretty . severityName
 
 
 newtype RuleCode = RuleCode {unRuleCode :: Text}
@@ -116,18 +115,27 @@ data LabelType
   | SemVer
   | Spdx
   | Url
-  deriving (Eq, Show)
+  deriving (Eq, Show, Enum, Bounded)
 
+-- | The canonical name of a label type; single source of truth for parsing
+-- ('readEitherLabelType') and printing ('Pretty').
+labelTypeName :: LabelType -> Text
+labelTypeName Email = "email"
+labelTypeName GitHash = "hash"
+labelTypeName RawText = "text"
+labelTypeName Rfc3339 = "rfc3339"
+labelTypeName SemVer = "semver"
+labelTypeName Spdx = "spdx"
+labelTypeName Url = "url"
+
+-- | Inverse of 'labelTypeName', plus the empty string for 'RawText'.
 readEitherLabelType :: Text -> Either Text LabelType
-readEitherLabelType "email" = Right Email
-readEitherLabelType "hash" = Right GitHash
-readEitherLabelType "text" = Right RawText
-readEitherLabelType "rfc3339" = Right Rfc3339
-readEitherLabelType "semver" = Right SemVer
-readEitherLabelType "spdx" = Right Spdx
-readEitherLabelType "url" = Right Url
 readEitherLabelType "" = Right RawText
-readEitherLabelType t = Left ("invalid label type: " <> t)
+readEitherLabelType t =
+  maybe
+    (Left ("invalid label type: " <> t))
+    Right
+    (find ((== t) . labelTypeName) [minBound .. maxBound])
 
 instance Yaml.FromYAML LabelType where
   parseYAML = withLabelType pure
@@ -140,13 +148,7 @@ withLabelType f v@(Yaml.Scalar _ (Yaml.SStr b)) =
 withLabelType _ v = Yaml.typeMismatch "labeltype" v
 
 instance Pretty LabelType where
-  pretty RawText = "text"
-  pretty Url = "url"
-  pretty Spdx = "spdx"
-  pretty GitHash = "hash"
-  pretty Rfc3339 = "rfc3339"
-  pretty SemVer = "semver"
-  pretty Email = "email"
+  pretty = pretty . labelTypeName
 
 type LabelSchema = Map.Map LabelName LabelType
 

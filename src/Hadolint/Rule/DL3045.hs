@@ -34,9 +34,9 @@ rule = customRule check (emptyState Empty)
     check _ st (Workdir _) = st |> modify rememberWorkdir
     check line st (Copy (CopyArgs _ (TargetPath dest)) _)
       | Acc s m <- state st, Just True <- Map.lookup s m = st -- workdir has been set
-      | "/" `Text.isPrefixOf` Text.dropAround quotePredicate dest = st -- absolute dest. normal
-      | isWindowsAbsolute (Text.dropAround quotePredicate dest) = st -- absolute dest. windows
-      | "$" `Text.isPrefixOf` Text.dropAround quotePredicate dest = st -- dest is a variable
+      | "/" `Text.isPrefixOf` dropQuotes dest = st -- absolute dest. normal
+      | isWindowsAbsolute (dropQuotes dest) = st -- absolute dest. windows
+      | "$" `Text.isPrefixOf` dropQuotes dest = st -- dest is a variable
       | otherwise = st |> addFail CheckFailure {..}
     check _ st _ = st
 {-# INLINEABLE rule #-}
@@ -76,12 +76,6 @@ rememberStage BaseImage {alias = Nothing, image} Acc {..} =
 rememberWorkdir :: Acc -> Acc
 rememberWorkdir Empty = Acc {current = None, workdirSet = Map.insert None True Map.empty}
 rememberWorkdir Acc {..} = Acc {current, workdirSet = Map.insert current True workdirSet}
-
-quotePredicate :: Char -> Bool
-quotePredicate c
-  | c == '"' = True
-  | c == '\'' = True
-  | otherwise = False
 
 isWindowsAbsolute :: Text.Text -> Bool
 isWindowsAbsolute path
