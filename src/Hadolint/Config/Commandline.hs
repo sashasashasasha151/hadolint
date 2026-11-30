@@ -1,3 +1,4 @@
+{-# LANGUAGE ApplicativeDo #-}
 module Hadolint.Config.Commandline
   ( CommandlineConfig (..),
     parseCommandline
@@ -16,7 +17,8 @@ import Hadolint.Rule
   ( LabelName,
     LabelType,
     readEitherLabelType,
-    readEitherSeverity
+    readEitherSeverity,
+    severityNames
   )
 import Options.Applicative
   ( Parser,
@@ -94,22 +96,41 @@ parseCommandline =
             )
         )
 
-    parseConfiguration =
-      PartialConfiguration
-        <$> parseNoFail
-        <*> parseNoColor
-        <*> parseVerbose
-        <*> parseOutputFormat
-        <*> parseErrorList
-        <*> parseWarningList
-        <*> parseInfoList
-        <*> parseStyleList
-        <*> parseIgnoreList
-        <*> parseAllowedRegistries
-        <*> parseLabelSchema
-        <*> parseStrictlabels
-        <*> parseDisableIgnorePragma
-        <*> parseFailureThreshold
+    -- Built with ApplicativeDo and named fields rather than positionally,
+    -- because several fields share a type. The order of the statements is the
+    -- order of the options in --help.
+    parseConfiguration = do
+      noFail <- parseNoFail
+      noColor <- parseNoColor
+      verbose <- parseVerbose
+      formats <- parseOutputFormat
+      errorRules <- parseErrorList
+      warningRules <- parseWarningList
+      infoRules <- parseInfoList
+      styleRules <- parseStyleList
+      ignoreRules <- parseIgnoreList
+      allowedRegistries <- parseAllowedRegistries
+      labelSchema <- parseLabelSchema
+      strictLabels <- parseStrictlabels
+      disableIgnorePragma <- parseDisableIgnorePragma
+      failureThreshold <- parseFailureThreshold
+      pure
+        PartialConfiguration
+          { partialNoFail = noFail,
+            partialNoColor = noColor,
+            partialVerbose = verbose,
+            partialFormats = formats,
+            partialErrorRules = errorRules,
+            partialWarningRules = warningRules,
+            partialInfoRules = infoRules,
+            partialStyleRules = styleRules,
+            partialIgnoreRules = ignoreRules,
+            partialAllowedRegistries = allowedRegistries,
+            partialLabelSchema = labelSchema,
+            partialStrictLabels = strictLabels,
+            partialDisableIgnorePragma = disableIgnorePragma,
+            partialFailureThreshold = failureThreshold
+          }
 
     -- All optional flags with boolean value must not have a default value. The
     -- optional parser then converts it to Nothing.
@@ -264,14 +285,7 @@ parseCommandline =
                 \ to or above THRESHOLD are violated. Accepted values: [error\
                 \ | warning | info | style | ignore | none] (default: info)"
               <> metavar "THRESHOLD"
-              <> completeWith
-                  [ "error",
-                    "warning",
-                    "info",
-                    "style",
-                    "ignore",
-                    "none"
-                  ]
+              <> completeWith (map (unpack . fst) severityNames)
           )
 
 

@@ -119,7 +119,7 @@ nonPosixShells = ["pwsh", "powershell", "cmd"]
 -- for the "-o pipefail" check) work regardless of which absolute path a
 -- shell happens to be installed under.
 shellBasename :: Text.Text -> Text.Text
-shellBasename = last . Text.splitOn "/"
+shellBasename = Text.takeWhileEnd (/= '/')
 
 hasUnsupportedShebang :: Text.Text -> Bool
 hasUnsupportedShebang script =
@@ -269,7 +269,7 @@ getAllFlags = concatMap flag
     flag (CmdPart arg pId)
       | arg == "--" || arg == "-" = []
       | "--" `Text.isPrefixOf` arg = [CmdPart (Text.drop 2 . Text.takeWhile (/= '=') $ arg) pId]
-      | "-" `Text.isPrefixOf` arg = map (`CmdPart` pId) (Text.chunksOf 1 (Text.tail arg))
+      | Just short <- Text.stripPrefix "-" arg = map (`CmdPart` pId) (Text.chunksOf 1 short)
       | otherwise = []
 
 getArgsNoFlags :: Command -> [Text.Text]

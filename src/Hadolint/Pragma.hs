@@ -8,6 +8,8 @@ module Hadolint.Pragma
   where
 
 import Data.Functor.Identity (Identity)
+import Data.List.NonEmpty (NonEmpty (..))
+import qualified Data.List.NonEmpty as NonEmpty
 import Data.Text (Text)
 import Hadolint.Rule (RuleCode (RuleCode))
 import Language.Docker.Syntax
@@ -24,7 +26,7 @@ ignored = Foldl.Fold parse mempty id
   where
     parse acc InstructionPos {instruction = Comment comment, lineNumber = line} =
       case parseIgnorePragma comment of
-        Just ignores@(_ : _) -> Map.insert (line + 1) (Set.fromList . fmap RuleCode $ ignores) acc
+        Just ignores -> Map.insert (line + 1) (toRuleSet ignores) acc
         _ -> acc
     parse acc _ = acc
 
@@ -33,7 +35,7 @@ stageIgnored = Foldl.Fold parse mempty id
   where
     parse acc InstructionPos { instruction = Comment comment, lineNumber = line } =
       case parseStageIgnorePragma comment of
-        Just ignores@(_ : _) -> Map.insert (line + 1) ( Set.fromList . fmap RuleCode $ ignores ) acc
+        Just ignores -> Map.insert (line + 1) (toRuleSet ignores) acc
         _ -> acc
     parse acc InstructionPos { instruction = From _ , lineNumber = line } =
       case Map.lookup line acc of
@@ -46,26 +48,29 @@ globalIgnored = Foldl.Fold parse mempty id
   where
     parse acc InstructionPos { instruction = Comment comment } =
       case parseGlobalIgnorePragma comment of
-        Just ignores@(_ : _) -> Set.union ( Set.fromList . fmap RuleCode $ ignores ) acc
+        Just ignores -> Set.union (toRuleSet ignores) acc
         _ -> acc
     parse acc _ = acc
 
-parseIgnorePragma :: Text -> Maybe [Text]
+toRuleSet :: NonEmpty Text -> Set.Set RuleCode
+toRuleSet = Set.fromList . fmap RuleCode . NonEmpty.toList
+
+parseIgnorePragma :: Text -> Maybe (NonEmpty Text)
 parseIgnorePragma = Megaparsec.parseMaybe ignoreParser
 
-parseStageIgnorePragma :: Text -> Maybe [Text]
+parseStageIgnorePragma :: Text -> Maybe (NonEmpty Text)
 parseStageIgnorePragma = Megaparsec.parseMaybe stageIgnoreParser
 
-parseGlobalIgnorePragma :: Text -> Maybe [Text]
+parseGlobalIgnorePragma :: Text -> Maybe (NonEmpty Text)
 parseGlobalIgnorePragma = Megaparsec.parseMaybe globalIgnoreParser
 
-ignoreParser :: Megaparsec.Parsec DockerfileError Text [Text]
+ignoreParser :: Megaparsec.Parsec DockerfileError Text (NonEmpty Text)
 ignoreParser = hadolintPragma >> ignore
 
-stageIgnoreParser :: Megaparsec.Parsec DockerfileError Text [Text]
+stageIgnoreParser :: Megaparsec.Parsec DockerfileError Text (NonEmpty Text)
 stageIgnoreParser = hadolintPragma >> stage >> ignore
 
-globalIgnoreParser :: Megaparsec.Parsec DockerfileError Text [Text]
+globalIgnoreParser :: Megaparsec.Parsec DockerfileError Text (NonEmpty Text)
 globalIgnoreParser = hadolintPragma >> global >> ignore
 
 hadolintPragma :: Megaparsec.Parsec DockerfileError Text Text
@@ -77,11 +82,11 @@ stage = string "stage" >> spaces1
 global :: Megaparsec.Parsec DockerfileError Text Text
 global = string "global" >> spaces1
 
-ignore :: Megaparsec.Parsec DockerfileError Text [Text]
+ignore :: Megaparsec.Parsec DockerfileError Text (NonEmpty Text)
 ignore = string "ignore" >> spaces >> string "=" >> spaces >> ruleList
 
-ruleList :: Megaparsec.Parsec DockerfileError Text [Text]
-ruleList = Megaparsec.sepBy1 ruleName ( spaces >> string "," >> spaces )
+ruleList :: Megaparsec.Parsec DockerfileError Text (NonEmpty Text)
+ruleList = (:|) <$> ruleName <*> Megaparsec.many (spaces >> string "," >> spaces >> ruleName)
 
 ruleName :: Megaparsec.ParsecT DockerfileError Text Identity (Megaparsec.Tokens Text)
 ruleName =

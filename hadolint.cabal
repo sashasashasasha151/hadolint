@@ -140,6 +140,7 @@ library
     -Wall -Wcompat -Wincomplete-record-updates
     -Wincomplete-uni-patterns -Wredundant-constraints
     -optP-Wno-nonportable-include-path -flate-dmd-anal
+    -Werror=incomplete-record-selectors
 
   build-depends:
       aeson                 >=2.2.3    && <2.3
@@ -195,6 +196,7 @@ executable hadolint
     -Wall -Wcompat -Wincomplete-record-updates
     -Wincomplete-uni-patterns -Wredundant-constraints
     -optP-Wno-nonportable-include-path -flate-dmd-anal
+    -Werror=incomplete-record-selectors
 
   -- The wasm32-wasi backend has no threaded RTS, and `-N5` would not be a
   -- valid RTS option there. The native build keeps exactly the flags it had.

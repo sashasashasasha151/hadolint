@@ -5,9 +5,11 @@ import qualified Hadolint.Shell as Shell
 import Language.Docker.Syntax
 
 
-data Acc
-  = Acc { flags :: RunFlags, count :: Int }
-  | Empty
+-- | The previous instruction, if it was a `RUN`: its flags and the number of
+-- commands in it. 'Nothing' means the previous instruction was not a `RUN`.
+-- Using 'Maybe' instead of an extra constructor means the fields can only be
+-- read once a `RUN` has been seen.
+data PrevRun = PrevRun {flags :: RunFlags, count :: Int}
   deriving (Eq)
 
 -- | This Rule catches multiple consecutive `RUN` instructions.
@@ -16,29 +18,23 @@ data Acc
 -- chosen to use multiple `RUN` instructions. Cases where --mount=xxx flags
 -- differ are excluded as well.
 rule :: Rule Shell.ParsedShell
-rule = customRule check (emptyState Empty)
+rule = customRule check (emptyState Nothing)
   where
     code = "DL3059"
     severity = DLInfoC
     message = "Multiple consecutive `RUN` instructions. Consider consolidation."
 
-    check line st (Run (RunArgs ar fl))
-      | state st == Empty =
-          st |> modify (remember fl (foldArguments countCommands ar))
-      | flags (state st) /= fl =
-          st |> modify (remember fl (foldArguments countCommands ar))
-      | foldArguments countCommands ar > 2 || count (state st) > 2 =
-          st |> modify (remember fl (foldArguments countCommands ar))
-      | otherwise = st |> addFail CheckFailure {..}
+    check line st (Run (RunArgs ar fl)) =
+      case state st of
+        Just (PrevRun prevFlags prevCount)
+          | prevFlags == fl && commands <= 2 && prevCount <= 2 ->
+              st |> addFail CheckFailure {..}
+        _ -> st |> replaceWith (Just PrevRun {flags = fl, count = commands})
+      where
+        commands = foldArguments countCommands ar
     check _ st (Comment _) = st
-    check _ st _ = st |> modify reset
+    check _ st _ = st |> replaceWith Nothing
 {-# INLINEABLE rule #-}
-
-remember :: RunFlags -> Int -> Acc -> Acc
-remember fl cn _ = Acc { flags = fl, count = cn }
-
-reset :: Acc -> Acc
-reset _ = Empty
 
 countCommands :: Shell.ParsedShell -> Int
 countCommands script = length $ Shell.presentCommands script

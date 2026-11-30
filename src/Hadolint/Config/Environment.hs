@@ -16,22 +16,38 @@ import System.Environment
 
 
 getConfigFromEnvironment :: IO PartialConfiguration
-getConfigFromEnvironment =
-  PartialConfiguration
-    <$> maybeTruthy "HADOLINT_NOFAIL"
-    <*> isSet "NO_COLOR"
-    <*> maybeTruthy "HADOLINT_VERBOSE"
-    <*> getFormat
-    <*> getOverrideList "HADOLINT_OVERRIDE_ERROR"
-    <*> getOverrideList "HADOLINT_OVERRIDE_WARNING"
-    <*> getOverrideList "HADOLINT_OVERRIDE_INFO"
-    <*> getOverrideList "HADOLINT_OVERRIDE_STYLE"
-    <*> getOverrideList "HADOLINT_IGNORE"
-    <*> getAllowedSet "HADOLINT_TRUSTED_REGISTRIES"
-    <*> getLabelSchema "HADOLINT_REQUIRE_LABELS"
-    <*> maybeTruthy "HADOLINT_STRICT_LABELS"
-    <*> maybeTruthy "HADOLINT_DISABLE_IGNORE_PRAGMA"
-    <*> getFailureThreshold
+getConfigFromEnvironment = do
+  noFail <- maybeTruthy "HADOLINT_NOFAIL"
+  noColor <- isSet "NO_COLOR"
+  verbose <- maybeTruthy "HADOLINT_VERBOSE"
+  formats <- getFormat
+  errorRules <- getOverrideList "HADOLINT_OVERRIDE_ERROR"
+  warningRules <- getOverrideList "HADOLINT_OVERRIDE_WARNING"
+  infoRules <- getOverrideList "HADOLINT_OVERRIDE_INFO"
+  styleRules <- getOverrideList "HADOLINT_OVERRIDE_STYLE"
+  ignoreRules <- getOverrideList "HADOLINT_IGNORE"
+  allowedRegistries <- getAllowedSet "HADOLINT_TRUSTED_REGISTRIES"
+  labelSchema <- getLabelSchema "HADOLINT_REQUIRE_LABELS"
+  strictLabels <- maybeTruthy "HADOLINT_STRICT_LABELS"
+  disableIgnorePragma <- maybeTruthy "HADOLINT_DISABLE_IGNORE_PRAGMA"
+  failureThreshold <- getFailureThreshold
+  pure
+    PartialConfiguration
+      { partialNoFail = noFail,
+        partialNoColor = noColor,
+        partialVerbose = verbose,
+        partialFormats = formats,
+        partialErrorRules = errorRules,
+        partialWarningRules = warningRules,
+        partialInfoRules = infoRules,
+        partialStyleRules = styleRules,
+        partialIgnoreRules = ignoreRules,
+        partialAllowedRegistries = allowedRegistries,
+        partialLabelSchema = labelSchema,
+        partialStrictLabels = strictLabels,
+        partialDisableIgnorePragma = disableIgnorePragma,
+        partialFailureThreshold = failureThreshold
+      }
 
 
 isSet :: String -> IO (Maybe Bool)
