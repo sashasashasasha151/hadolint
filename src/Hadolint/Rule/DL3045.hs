@@ -12,19 +12,18 @@ import Language.Docker.Syntax
 -- This data encapsulates the name of a build stage. It may be None withing an
 -- `ONBUILD` context.
 data Stage
-  = Stage {stage :: Text}
+  = Stage Text
   | None
   deriving (Eq, Ord)
 
 -- | The state here keeps the image name/alias of the current build stage
 -- and a map from image names/aliases to a Bool, saving whether or
 -- not a `WORKDIR` has been set in a build stage.
-data Acc
-  = Acc {current :: Stage, workdirSet :: Map Stage Bool}
-  | Empty
+-- A stage that is missing from the map counts as False.
+data Acc = Acc {current :: Stage, workdirSet :: Map Stage Bool}
 
 rule :: Rule args
-rule = customRule check (emptyState Empty)
+rule = customRule check (emptyState (Acc None Map.empty))
   where
     code = "DL3045"
     severity = DLWarningC
@@ -42,39 +41,28 @@ rule = customRule check (emptyState Empty)
 {-# INLINEABLE rule #-}
 
 rememberStage :: BaseImage -> Acc -> Acc
-rememberStage BaseImage {alias = Just als} Empty =
-  Acc
-    { current = Stage {stage = unImageAlias als},
-      workdirSet = mempty
-    }
-rememberStage BaseImage {alias = Nothing, image} Empty =
-  Acc
-    { current = Stage {stage = imageName image},
-      workdirSet = mempty
-    }
 rememberStage BaseImage {alias = Just als, image} Acc {..} =
   Acc
-    { current = Stage {stage = unImageAlias als},
+    { current = Stage (unImageAlias als),
       workdirSet =
         let parentValue =
-              Map.lookup (Stage {stage = imageName image}) workdirSet
+              Map.lookup (Stage (imageName image)) workdirSet
                 |> fromMaybe False
          in workdirSet
-              |> Map.insert (Stage {stage = unImageAlias als}) parentValue
+              |> Map.insert (Stage (unImageAlias als)) parentValue
     }
 rememberStage BaseImage {alias = Nothing, image} Acc {..} =
   Acc
-    { current = Stage {stage = imageName image},
+    { current = Stage (imageName image),
       workdirSet =
         let parentValue =
-              Map.lookup (Stage {stage = imageName image}) workdirSet
+              Map.lookup (Stage (imageName image)) workdirSet
                 |> fromMaybe False
          in workdirSet
-              |> Map.insert (Stage {stage = imageName image}) parentValue
+              |> Map.insert (Stage (imageName image)) parentValue
     }
 
 rememberWorkdir :: Acc -> Acc
-rememberWorkdir Empty = Acc {current = None, workdirSet = Map.insert None True Map.empty}
 rememberWorkdir Acc {..} = Acc {current, workdirSet = Map.insert current True workdirSet}
 
 quotePredicate :: Char -> Bool

@@ -99,7 +99,7 @@ checkToIssue fileName filePathInReport CheckFailure {..} =
       impact = severityText severity
     }
   where
-    reportFileName = if null filePathInReport then fileName else getFilePath filePathInReport
+    reportFileName = maybe fileName Text.pack filePathInReport
 
 severityText :: DLSeverity -> Text.Text
 severityText severity =
@@ -149,10 +149,3 @@ hWriteGitLab ::
 hWriteGitLab handle results filePathInReport = B.hPutStr handle . encode $ flattened
   where
     flattened = Foldl.fold (Foldl.premap formatGitLabResult Foldl.mconcat) results filePathInReport
-
-getFilePath :: Maybe FilePath -> Text.Text
-getFilePath Nothing = ""
-getFilePath (Just filePath) = toText [filePath]
-
-toText :: [FilePath] -> Text.Text
-toText = foldMap Text.pack

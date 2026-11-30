@@ -8,47 +8,46 @@ import Data.Text qualified as Text
 import Hadolint.Rule
 import Language.Docker.Syntax
 
-data Acc
-  = Acc
-      { stageLine :: Linenumber,
-        lines :: Map.IntMap Linenumber,
-        args :: Set.Set Text.Text
-      }
-  | Empty
+data Acc = Acc
+  { stageLine :: Linenumber,
+    lines :: Map.IntMap Linenumber,
+    args :: Set.Set Text.Text
+  }
   deriving (Show)
 
+-- | Instructions before the first FROM are filed under stage line 0, which
+-- is not the line of any instruction.
+initial :: Acc
+initial = Acc 0 Map.empty Set.empty
+
 rule :: Rule args
-rule = veryCustomRule check (emptyState Empty) mark
+rule = deferredRule check initial mark
   where
     code = "DL3066"
     severity = DLInfoC
     message = "Non-numeric user-id may not be resolvable by host system"
 
-    check line st (From _) = st |> modify forgetStage |> modify (rememberStage line)
-    check line st (User u)
-      | Text.all Char.isDigit $ getUid u = st |> modify forgetStage
-      | uidIsDefinedArg (state st) u = st |> modify forgetStage
-      | otherwise = st |> modify (rememberLine line)
-    check _ st (Arg arg _) = st |> modify (registerArg arg)
-    check _ st (Env pairs) = st |> modify (\acc -> foldr (registerArg . fst) acc pairs)
-    check _ st _ = st
+    check line acc (From _) = acc |> forgetStage |> rememberStage line
+    check line acc (User u)
+      | Text.all Char.isDigit $ getUid u = forgetStage acc
+      | uidIsDefinedArg acc u = forgetStage acc
+      | otherwise = rememberLine line acc
+    check _ acc (Arg arg _) = registerArg arg acc
+    check _ acc (Env pairs) = foldr (registerArg . fst) acc pairs
+    check _ acc _ = acc
 
-    mark (State fails (Acc _ lines _)) = Map.foldl' (Seq.|>) fails (fmap fail lines)
-    mark st = failures st
+    mark (Acc _ lines _) = Map.foldl' (Seq.|>) Seq.empty (fmap fail lines)
 
     fail line = CheckFailure {..}
 {-# INLINEABLE rule #-}
 
 rememberStage :: Linenumber -> Acc -> Acc
-rememberStage line Empty = Acc line Map.empty Set.empty
 rememberStage line (Acc _ lines args) = Acc line lines args
 
 forgetStage :: Acc -> Acc
-forgetStage Empty = Empty
 forgetStage (Acc stage lines args) = Acc stage (lines |> Map.delete stage) args
 
 rememberLine :: Linenumber -> Acc -> Acc
-rememberLine line Empty = Acc 0 (Map.singleton 0 line) Set.empty
 rememberLine line (Acc stage lines args) = Acc stage (lines |> Map.insert stage line) args
 
 getUid :: Text.Text -> Text.Text
@@ -60,7 +59,6 @@ getUid t
     u (h : _) = h
 
 uidIsDefinedArg :: Acc -> Text.Text -> Bool
-uidIsDefinedArg Empty _ = False
 uidIsDefinedArg (Acc _ _ args) u = any (`varInUid` u) args
   where
     varInUid :: Text.Text -> Text.Text -> Bool
@@ -69,5 +67,4 @@ uidIsDefinedArg (Acc _ _ args) u = any (`varInUid` u) args
         || (Text.pack "$" <> var) `Text.isInfixOf` uid
 
 registerArg :: Text.Text -> Acc -> Acc
-registerArg arg Empty = Acc 0 Map.empty (Set.singleton arg)
 registerArg arg (Acc line lines args) = Acc line lines (Set.insert arg args)

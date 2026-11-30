@@ -81,7 +81,7 @@ formatResult filePathInReport (Result filename errors checks) = allMessages
     allMessages = errorMessages <> checkMessages
     errorMessages = fmap (SonarQubeError filepath) errors
     checkMessages = fmap (SonarQubeCheck filepath) checks
-    filepath = if null filePathInReport then filename else getFilePath filePathInReport
+    filepath = maybe filename Text.pack filePathInReport
 
 hWrite ::
   ( VisualStream s,
@@ -104,10 +104,3 @@ toSeverity DLErrorC = "CRITICAL"
 toSeverity DLWarningC = "MAJOR"
 toSeverity DLInfoC = "MINOR"
 toSeverity _ = "INFO"
-
-getFilePath :: Maybe FilePath -> Text.Text
-getFilePath Nothing = ""
-getFilePath (Just filePath) = toText [ filePath ]
-
-toText :: [FilePath] -> Text.Text
-toText = foldMap Text.pack

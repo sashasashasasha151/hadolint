@@ -7,45 +7,47 @@ import qualified Hadolint.Shell as Shell
 import qualified Hadolint.Utils as Utils
 import Language.Docker.Syntax
 
-data Acc
-  = Acc
-      { current :: BaseImage,
-        active :: Map.Map Text.Text Linenumber,
-        inactive :: Map.Map Linenumber BaseImage
-      }
-  | Empty
+data Acc = Acc
+  { current :: BaseImage,
+    active :: Map.Map Text.Text Linenumber,
+    inactive :: Map.Map Linenumber BaseImage
+  }
   deriving (Show)
+
+-- | Before the first FROM the rule behaves as if the file started with
+-- 'scratch', so there is no separate "nothing seen yet" state.
+initial :: Acc
+initial = Acc scratch mempty mempty
 
 rule :: Rule Shell.ParsedShell
 rule = dl3060 <> onbuild dl3060
 {-# INLINEABLE rule #-}
 
 dl3060 :: Rule Shell.ParsedShell
-dl3060 = veryCustomRule check (emptyState Empty) markFailures
+dl3060 = deferredRule check initial markFailures
   where
     code = "DL3060"
     severity = DLInfoC
     message = "`yarn cache clean` missing after `yarn install` was run."
 
-    check line st (From from) =
-      st |> modify (rememberStage line from)
-    check line st (Run (RunArgs args flags))
+    check line acc (From from) =
+      rememberStage line from acc
+    check line acc (Run (RunArgs args flags))
       | foldArguments (Shell.anyCommands yarnInstall) args
           && foldArguments (Shell.noCommands yarnCacheClean) args
           && not (Utils.hasCacheOrTmpfsMountWith ".cache/yarn" flags) =
-        st |> modify (rememberLine line)
-    check line st (Run (RunArgs args _))
+        rememberLine line acc
+    check line acc (Run (RunArgs args _))
       | foldArguments (Shell.anyCommands yarnInstall) args
           && foldArguments (Shell.anyCommands yarnCacheClean) args
           && foldArguments isCleanBeforeInstall args =
-        st |> modify (rememberLine line)
-      | otherwise = st
-    check _ st _ = st
+        rememberLine line acc
+      | otherwise = acc
+    check _ acc _ = acc
 
     -- Produce failures from the final state Acc
-    markFailures :: State Acc -> Failures
-    markFailures (State fails Empty) = fails
-    markFailures (State _ Acc {..}) = inactive |> Map.foldMapWithKey mapFail
+    markFailures :: Acc -> Failures
+    markFailures Acc {..} = inactive |> Map.foldMapWithKey mapFail
       where
         mapFail line from
           | from == current = pure CheckFailure {..}
@@ -55,13 +57,10 @@ dl3060 = veryCustomRule check (emptyState Empty) markFailures
 {-# INLINEABLE dl3060 #-}
 
 rememberStage :: Linenumber -> BaseImage -> Acc -> Acc
-rememberStage line stage@BaseImage {image = Image _ als} Empty =
-  Acc stage (Map.singleton als line) Map.empty
 rememberStage line stage@BaseImage {image = Image _ als} (Acc _ stages o) =
   Acc stage (Map.insert als line stages) o
 
 rememberLine :: Linenumber -> Acc -> Acc
-rememberLine line Empty = Acc scratch mempty (Map.singleton line scratch)
 rememberLine line (Acc from stages o) = Acc from stages (Map.insert line from o)
 
 yarnInstall :: Shell.Command -> Bool

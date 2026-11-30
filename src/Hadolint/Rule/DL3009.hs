@@ -7,43 +7,45 @@ import Hadolint.Shell qualified as Shell
 import Hadolint.Utils qualified as Utils
 import Language.Docker.Syntax
 
-data Acc
-  = Acc
-      { lastFrom :: BaseImage,
-        dockerClean :: Bool,
-        stages :: Map.Map Text.Text Linenumber,
-        forgets :: Map.Map Linenumber BaseImage
-      }
-  | Empty
+data Acc = Acc
+  { lastFrom :: BaseImage,
+    dockerClean :: Bool,
+    stages :: Map.Map Text.Text Linenumber,
+    forgets :: Map.Map Linenumber BaseImage
+  }
   deriving (Eq, Show)
+
+-- | Before the first FROM the rule behaves as if the file started with
+-- 'emptyImage', so there is no separate "nothing seen yet" state.
+initial :: Acc
+initial = Acc emptyImage True mempty mempty
 
 rule :: Rule Shell.ParsedShell
 rule = dl3009 <> onbuild dl3009
 {-# INLINEABLE rule #-}
 
 dl3009 :: Rule Shell.ParsedShell
-dl3009 = veryCustomRule check (emptyState Empty) markFailures
+dl3009 = deferredRule check initial markFailures
   where
     code = "DL3009"
     severity = DLInfoC
     message = "Delete the apt lists (/var/lib/apt/lists) after installing something"
 
-    check line st (From from) = st |> modify (rememberStage line from)
-    check line st (Run (RunArgs args flags))
+    check line acc (From from) = rememberStage line from acc
+    check line acc (Run (RunArgs args flags))
       | not (foldArguments forgotToCleanup args) =
           if foldArguments disabledDockerClean args
-            then st |> modify rememberDockerClean
-            else st
-      | Utils.hasCacheOrTmpfsMountWith "/var/lib/apt/lists" flags = st
+            then rememberDockerClean acc
+            else acc
+      | Utils.hasCacheOrTmpfsMountWith "/var/lib/apt/lists" flags = acc
       | Utils.hasCacheOrTmpfsMountWith "/var/lib/apt" flags
           && Utils.hasCacheOrTmpfsMountWith "/var/cache/apt" flags =
-          st
-      | otherwise = st |> modify (rememberLine line)
-    check _ st _ = st
+          acc
+      | otherwise = rememberLine line acc
+    check _ acc _ = acc
 
     -- Convert the final state into failures
-    markFailures (State fails Empty) = fails
-    markFailures (State _ Acc {..}) = forgets |> Map.foldMapWithKey mapFail
+    markFailures Acc {..} = forgets |> Map.foldMapWithKey mapFail
       where
         mapFail line from
           | from == lastFrom = pure CheckFailure {..}
@@ -56,14 +58,11 @@ dl3009 = veryCustomRule check (emptyState Empty) markFailures
 
 rememberStage :: Linenumber -> BaseImage -> Acc -> Acc
 rememberStage line from@BaseImage {image = Image _ als} (Acc _ _ stages o) = Acc from True (Map.insert als line stages) o
-rememberStage line from@BaseImage {image = Image _ als} Empty = Acc from True (Map.singleton als line) Map.empty
 
 rememberLine :: Linenumber -> Acc -> Acc
 rememberLine line (Acc from clean stages o) = Acc from clean stages (Map.insert line from o)
-rememberLine line Empty = Acc emptyImage True mempty (Map.singleton line emptyImage)
 
 rememberDockerClean :: Acc -> Acc
-rememberDockerClean Empty = Acc emptyImage False mempty mempty
 rememberDockerClean (Acc from _ stages forget) = Acc from False stages forget
 
 forgotToCleanup :: Shell.ParsedShell -> Bool

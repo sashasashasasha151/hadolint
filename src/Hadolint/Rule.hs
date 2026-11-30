@@ -1,6 +1,7 @@
 module Hadolint.Rule where
 
 import Data.Default
+import Data.List (find)
 import Data.String (IsString (..))
 import Data.Text (Text, unpack)
 import GHC.Generics (Generic)
@@ -23,7 +24,7 @@ data DLSeverity
   | DLInfoC
   | DLStyleC
   | DLIgnoreC
-  deriving (Eq, Ord, Show, Generic)
+  deriving (Eq, Ord, Show, Generic, Enum, Bounded)
 
 instance Yaml.FromYAML DLSeverity where
   parseYAML = withSeverity pure
@@ -38,23 +39,23 @@ withSeverity f v@(Yaml.Scalar _ (Yaml.SStr b)) =
     Left _ -> Yaml.typeMismatch "severity" v
 withSeverity _ v = Yaml.typeMismatch "severity" v
 
-readEitherSeverity :: Text -> Either String DLSeverity
-readEitherSeverity "error" = Right DLErrorC
-readEitherSeverity "warning" = Right DLWarningC
-readEitherSeverity "info" = Right DLInfoC
-readEitherSeverity "style" = Right DLStyleC
-readEitherSeverity "ignore" = Right DLIgnoreC
-readEitherSeverity "none" = Right DLIgnoreC
-readEitherSeverity t = Left ("Invalid severity: " ++ unpack t)
+-- | The name of a severity. This is the single table that both printing and
+-- parsing go through, so a severity always parses back from what is printed.
+severityName :: DLSeverity -> Text
+severityName DLErrorC = "error"
+severityName DLWarningC = "warning"
+severityName DLInfoC = "info"
+severityName DLStyleC = "style"
+severityName DLIgnoreC = "ignore"
 
+readEitherSeverity :: Text -> Either String DLSeverity
+readEitherSeverity t =
+  maybe (Left ("Invalid severity: " ++ unpack t)) Right (readMaybeSeverity t)
+
+-- | Accepts every 'severityName', plus @none@ as another word for @ignore@.
 readMaybeSeverity :: Text -> Maybe DLSeverity
-readMaybeSeverity "error" = Just DLErrorC
-readMaybeSeverity "warning" = Just DLWarningC
-readMaybeSeverity "info" = Just DLInfoC
-readMaybeSeverity "style" = Just DLStyleC
-readMaybeSeverity "ignore" = Just DLIgnoreC
 readMaybeSeverity "none" = Just DLIgnoreC
-readMaybeSeverity _ = Nothing
+readMaybeSeverity t = find ((== t) . severityName) [minBound .. maxBound]
 
 instance Semigroup DLSeverity where _ <> s2 = s2
 
@@ -64,11 +65,7 @@ instance Default DLSeverity where
   def = DLInfoC
 
 instance Pretty DLSeverity where
-  pretty DLErrorC = "error"
-  pretty DLWarningC = "warning"
-  pretty DLInfoC = "info"
-  pretty DLStyleC = "style"
-  pretty DLIgnoreC = "ignore"
+  pretty = pretty . severityName
 
 
 newtype RuleCode = RuleCode {unRuleCode :: Text}
@@ -116,18 +113,35 @@ data LabelType
   | SemVer
   | Spdx
   | Url
-  deriving (Eq, Show)
+  deriving (Eq, Show, Enum, Bounded)
 
+-- | The name of a label type. Printing and parsing both go through this
+-- table.
+labelTypeName :: LabelType -> Text
+labelTypeName RawText = "text"
+labelTypeName Url = "url"
+labelTypeName Spdx = "spdx"
+labelTypeName GitHash = "hash"
+labelTypeName Rfc3339 = "rfc3339"
+labelTypeName SemVer = "semver"
+labelTypeName Email = "email"
+
+-- | Accepts every 'labelTypeName'. A missing type means plain text.
 readEitherLabelType :: Text -> Either Text LabelType
-readEitherLabelType "email" = Right Email
-readEitherLabelType "hash" = Right GitHash
-readEitherLabelType "text" = Right RawText
-readEitherLabelType "rfc3339" = Right Rfc3339
-readEitherLabelType "semver" = Right SemVer
-readEitherLabelType "spdx" = Right Spdx
-readEitherLabelType "url" = Right Url
 readEitherLabelType "" = Right RawText
-readEitherLabelType t = Left ("invalid label type: " <> t)
+readEitherLabelType t =
+  maybe
+    (Left ("invalid label type: " <> t))
+    Right
+    (find ((== t) . labelTypeName) [minBound .. maxBound])
+
+-- | Reads one @name:type@ entry of a label schema, the form used by
+-- @--require-label@ and by @HADOLINT_REQUIRE_LABELS@.
+readEitherLabelSchemaEntry :: Text -> Either Text (LabelName, LabelType)
+readEitherLabelSchemaEntry entry =
+  (name,) <$> readEitherLabelType (Text.drop 1 rest)
+  where
+    (name, rest) = Text.breakOn ":" entry
 
 instance Yaml.FromYAML LabelType where
   parseYAML = withLabelType pure
@@ -140,13 +154,7 @@ withLabelType f v@(Yaml.Scalar _ (Yaml.SStr b)) =
 withLabelType _ v = Yaml.typeMismatch "labeltype" v
 
 instance Pretty LabelType where
-  pretty RawText = "text"
-  pretty Url = "url"
-  pretty Spdx = "spdx"
-  pretty GitHash = "hash"
-  pretty Rfc3339 = "rfc3339"
-  pretty SemVer = "semver"
-  pretty Email = "email"
+  pretty = pretty . labelTypeName
 
 type LabelSchema = Map.Map LabelName LabelType
 
@@ -225,20 +233,34 @@ veryCustomRule ::
   Rule args
 veryCustomRule step = Foldl.Fold (withLineNumber step)
 
+-- | A rule that only collects facts while it steps through the file and
+-- reports all of its failures once the input is finished. Unlike with
+-- 'veryCustomRule', the step function never sees the failures, so it can
+-- neither lose nor duplicate them, and the done callback is the only place
+-- they come from.
+deferredRule ::
+  -- | step calculation for the rule. Called for each instruction in the docker file
+  -- it must return the facts collected so far
+  (Linenumber -> a -> Instruction args -> a) ->
+  -- | initial facts
+  a ->
+  -- | done callback. It is passed the final facts and returns all failures
+  -- found by the rule
+  (a -> Failures) ->
+  Rule args
+deferredRule step = Foldl.Fold (withLineNumber step)
+
 foldArguments :: (a -> b) -> Arguments a -> b
 foldArguments applyRule args =
   case args of
     ArgumentsText as -> applyRule as
     ArgumentsList as -> applyRule as
 
--- | Returns the result of running the check function on the image alias
---   name, if the passed instruction is a FROM instruction with a stage alias.
---   Otherwise, returns True.
-aliasMustBe :: (Text.Text -> Bool) -> Instruction a -> Bool
-aliasMustBe predicate fromInstr =
-  case fromInstr of
-    From BaseImage {alias = Just (ImageAlias as)} -> predicate as
-    _ -> True
+-- | Returns the result of running the check function on the stage alias of
+--   the base image, if it has one. Otherwise, returns True.
+aliasMustBe :: (Text.Text -> Bool) -> BaseImage -> Bool
+aliasMustBe predicate BaseImage {alias} =
+  maybe True (predicate . unImageAlias) alias
 
 archiveFileFormatExtensions :: [Text.Text]
 archiveFileFormatExtensions =
@@ -270,11 +292,10 @@ dropQuotes = Text.dropAround quotes
 -- | Unwraps ONBUILD instructions and applies the rule to the content
 --
 onbuild :: Rule args -> Rule args
-onbuild rule =
-  Foldl.prefilter isOnbuild (Foldl.premap unwrapOnbuild rule)
+onbuild (Foldl.Fold step initial done) = Foldl.Fold onbuildStep initial done
   where
-    isOnbuild InstructionPos {instruction = OnBuild {}} = True
-    isOnbuild _ = False
-
-    unwrapOnbuild inst@InstructionPos {instruction = OnBuild i} = inst {instruction = i}
-    unwrapOnbuild inst = inst
+    -- Filtering and unwrapping are one pattern match: an instruction reaches
+    -- the wrapped rule if, and only if, it has been unwrapped.
+    onbuildStep acc inst@InstructionPos {instruction = OnBuild i} =
+      step acc inst {instruction = i}
+    onbuildStep acc _ = acc

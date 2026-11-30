@@ -11,15 +11,17 @@ import Language.Docker.Syntax
 import qualified ShellCheck.Interface
 
 
-data Acc
-  = Acc
-      { opts :: Shell.ShellOpts,
-        defaultOpts :: Shell.ShellOpts,
-        stageIdx :: Int,
-        stageOpts :: Map.Map Int Shell.ShellOpts,
-        stages :: Map.Map Int Text.Text
-      }
-  | Empty
+-- | What the rule knows about the shell of the current and of earlier
+-- stages. The rule's state is @Maybe Acc@: it is Nothing until the first
+-- instruction that says something about the shell, and each of them
+-- produces an 'Acc'.
+data Acc = Acc
+  { opts :: Shell.ShellOpts,
+    defaultOpts :: Shell.ShellOpts,
+    stageIdx :: Int,
+    stageOpts :: Map.Map Int Shell.ShellOpts,
+    stages :: Map.Map Int Text.Text
+  }
 
 
 rule :: Rule Shell.ParsedShell
@@ -27,23 +29,23 @@ rule = scrule <> onbuild scrule
 {-# INLINEABLE rule #-}
 
 scrule :: Rule Shell.ParsedShell
-scrule = customRule check (emptyState Empty)
+scrule = customRule check (emptyState Nothing)
   where
-    check _ st (From bi) = st |> modify (newStage bi)
-    check _ st (Arg name _) = st |> modify (addVars [name])
-    check _ st (Env pairs) = st |> modify (addVars (map fst pairs))
+    check _ st (From bi) = st |> modify (Just . newStage bi)
+    check _ st (Arg name _) = st |> modify (Just . addVars [name])
+    check _ st (Env pairs) = st |> modify (Just . addVars (map fst pairs))
     check _ st (Shell args) =
-      st |> modify (setShell (foldArguments Shell.original args))
+      st |> modify (Just . setShell (foldArguments Shell.original args))
     check _ st (Comment com) =
       case Hadolint.Pragma.parseShell com of
-        Just sh -> st |> modify (shellPragma sh)
+        Just sh -> st |> modify (Just . shellPragma sh)
         _ -> st
     check line st (Run (RunArgs args@(ArgumentsText _) _)) = getFailures line args (state st) |> foldr addFail st
     check _ st (Run (RunArgs (ArgumentsList _) _)) = st
     check _ st _ = st
 
-    getFailures line args Empty = foldArguments (runShellCheck line Shell.defaultShellOpts) args
-    getFailures line args s = foldArguments (runShellCheck line (opts s)) args
+    getFailures line args acc =
+      foldArguments (runShellCheck line (maybe Shell.defaultShellOpts opts acc)) args
 
     runShellCheck line options script =
       Set.fromList
@@ -52,8 +54,8 @@ scrule = customRule check (emptyState Empty)
         ]
 {-# INLINEABLE scrule #-}
 
-newStage :: BaseImage -> Acc -> Acc
-newStage BaseImage {..} Empty =
+newStage :: BaseImage -> Maybe Acc -> Acc
+newStage BaseImage {..} Nothing =
   Acc
     { opts = Shell.defaultShellOpts,
       defaultOpts = Shell.defaultShellOpts,
@@ -64,7 +66,7 @@ newStage BaseImage {..} Empty =
   where
     fromAlias Nothing = Map.empty
     fromAlias (Just a) = Map.singleton 0 (unImageAlias a)
-newStage BaseImage {..} Acc {..} =
+newStage BaseImage {..} (Just Acc {..}) =
   if Map.null (Map.filter (== imageName image) stages)
   then
     Acc
@@ -98,8 +100,8 @@ newStage BaseImage {..} Acc {..} =
     toOpts Nothing = defaultOpts
     toOpts (Just o) = o
 
-addVars :: [Text.Text] -> Acc -> Acc
-addVars vars Empty = do
+addVars :: [Text.Text] -> Maybe Acc -> Acc
+addVars vars Nothing = do
   let opts =
         Shell.ShellOpts
           { shellName = Shell.shellName Shell.defaultShellOpts,
@@ -114,7 +116,7 @@ addVars vars Empty = do
         stageOpts = Map.singleton 0 opts,
         stages = Map.empty
       }
-addVars vars Acc {..} = do
+addVars vars (Just Acc {..}) = do
   let newOpts =
         Shell.ShellOpts
           { shellName = Shell.shellName opts,
@@ -129,8 +131,8 @@ addVars vars Acc {..} = do
         stages
       }
 
-setShell :: Text.Text -> Acc -> Acc
-setShell sh Empty = do
+setShell :: Text.Text -> Maybe Acc -> Acc
+setShell sh Nothing = do
   let opts =
         Shell.ShellOpts
           { shellName = sh,
@@ -144,7 +146,7 @@ setShell sh Empty = do
         stageOpts = Map.singleton 0 opts,
         stages = Map.empty
       }
-setShell sh Acc {..} = do
+setShell sh (Just Acc {..}) = do
   let newOpts =
         Shell.ShellOpts
           { shellName = sh,
@@ -159,8 +161,8 @@ setShell sh Acc {..} = do
         stages
       }
 
-shellPragma :: Text.Text -> Acc -> Acc
-shellPragma sh Empty = do
+shellPragma :: Text.Text -> Maybe Acc -> Acc
+shellPragma sh Nothing = do
   let newOpts =
         Shell.ShellOpts
           { shellName = sh,
@@ -174,7 +176,7 @@ shellPragma sh Empty = do
         stageOpts = Map.singleton 0 newOpts,
         stages = Map.empty
       }
-shellPragma sh Acc {..} = do
+shellPragma sh (Just Acc {..}) = do
   let newOpts =
         Shell.ShellOpts
           { shellName = sh,

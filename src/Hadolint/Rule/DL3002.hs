@@ -16,23 +16,23 @@ data Acc
   deriving (Show)
 
 rule :: Rule args
-rule = veryCustomRule check (emptyState Empty) markFailures
+rule = deferredRule check Empty markFailures
   where
     code = "DL3002"
     severity = DLWarningC
     message = "Last USER should not be root"
 
-    check line st (From _) = st |> modify (rememberStage line)
-    check line st (User user)
-      | not (isRoot user) = st |> modify forgetStage
-      | otherwise = st |> modify (rememberLine line)
-    check _ st _ = st
+    check line acc (From _) = rememberStage line acc
+    check line acc (User user)
+      | not (isRoot user) = forgetStage acc
+      | otherwise = rememberLine line acc
+    check _ acc _ = acc
 
     isRoot user =
       Text.isPrefixOf "root:" user || Text.isPrefixOf "0:" user || user == "root" || user == "0"
 
-    markFailures (State fails (Acc _ st)) = Map.foldl' (Seq.|>) fails (fmap makeFail st)
-    markFailures st = failures st
+    markFailures (Acc _ st) = Map.foldl' (Seq.|>) Seq.empty (fmap makeFail st)
+    markFailures Empty = Seq.empty
     makeFail line = CheckFailure {..}
 {-# INLINEABLE rule #-}
 

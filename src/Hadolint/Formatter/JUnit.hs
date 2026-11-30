@@ -3,7 +3,6 @@ module Hadolint.Formatter.JUnit ( hWrite ) where
 
 import qualified Data.ByteString.Lazy.Char8 as B
 import Data.Foldable
-import Data.Maybe
 import qualified Data.Map as Map
 import qualified Data.Text as Text
 import qualified Data.Time as Time
@@ -94,7 +93,7 @@ renderResult (Result filename errors checks) maybeFilepath =
     parseErrors = length errorNodes
     errorNodes = fmap ( `errorToNode` file ) errors
     checkNodes = fmap ( `checkToNode` file ) checks
-    file = if null maybeFilepath then filename else Text.pack $ fromMaybe "" maybeFilepath
+    file = maybe filename Text.pack maybeFilepath
 
 errorToNode ::
   (VisualStream s, TraversableStream s, ShowErrorComponent e) =>

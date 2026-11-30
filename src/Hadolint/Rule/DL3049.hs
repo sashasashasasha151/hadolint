@@ -27,26 +27,26 @@ data Acc
 -- triggers on a `FROM` instruction when label `label` is not defined within
 -- that stage. Tracks defined labels through multi stage builds
 missingLabelRule :: LabelName -> Rule args
-missingLabelRule label = veryCustomRule check (emptyState Empty) markFailure
+missingLabelRule label = deferredRule check Empty markFailure
   where
     code = "DL3049"
     severity = DLInfoC
     message = "Label `" <> label <> "` is missing."
-    check line state (From img) =
-      state |> modify (currentStage (StageID img line))
-    check _ state (Copy (CopyArgs _ _) (CopyFlags _ _ _ _ (CopySource src) _)) =
-      state |> modify (markSilentByAlias src)
-    check _ state (Label pairs)
+    check line acc (From img) =
+      currentStage (StageID img line) acc
+    check _ acc (Copy (CopyArgs _ _) (CopyFlags _ _ _ _ (CopySource src) _)) =
+      markSilentByAlias src acc
+    check _ acc (Label pairs)
       | label `elem` fmap fst pairs =
-          state
-            |> modify (markSilentByAlias (getCurrentStageName state))
-            |> modify markGood
-      | otherwise = state
-    check _ state _ = state
+          acc
+            |> markSilentByAlias (getCurrentStageName acc)
+            |> markGood
+      | otherwise = acc
+    check _ acc _ = acc
 
-    markFailure :: State Acc -> Failures
-    markFailure (State fails (Acc _ _ _ b)) = Set.foldl' (Seq.|>) fails (Set.map markFail b)
-    markFailure st = failures st
+    markFailure :: Acc -> Failures
+    markFailure (Acc _ _ _ b) = Set.foldl' (Seq.|>) Seq.empty (Set.map markFail b)
+    markFailure Empty = Seq.empty
 
     markFail (StageID _ line) = CheckFailure {..}
 
@@ -76,7 +76,7 @@ markSilentByAlias silentname (Acc stageid good silent bad) =
     byName (StageID BaseImage {alias = Just als} _) = unImageAlias als == silentname
     remove set fromThis = Set.difference fromThis set
 
-getCurrentStageName :: State Acc -> Text.Text
-getCurrentStageName (State _ (Acc (StageID BaseImage {image, alias = Nothing} _) _ _ _)) = imageName image
-getCurrentStageName (State _ (Acc (StageID BaseImage {alias = Just als} _) _ _ _)) = unImageAlias als
-getCurrentStageName _ = ""
+getCurrentStageName :: Acc -> Text.Text
+getCurrentStageName (Acc (StageID BaseImage {image, alias = Nothing} _) _ _ _) = imageName image
+getCurrentStageName (Acc (StageID BaseImage {alias = Just als} _) _ _ _) = unImageAlias als
+getCurrentStageName Empty = ""

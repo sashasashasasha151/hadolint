@@ -10,7 +10,6 @@
 -- textarea itself and feeds the value to @lint@.
 
 import Data.Default
-import qualified Data.Sequence as Seq
 import qualified Data.Text as Text
 import GHC.Wasm.Prim
 import qualified Hadolint
@@ -47,13 +46,9 @@ foreign export javascript "version" version :: IO JSString
 -- Internal functions --
 
 doLint :: Either Error Dockerfile -> Format.Result Text.Text DockerfileError
-doLint res =
-  case res of
-    Left err -> Format.Result file ( Seq.singleton err ) mempty
-    Right ast -> Format.Result file mempty ( analyze ast )
+doLint res = Format.toResult file ( fmap ( Hadolint.analyze def ) res )
   where
     file = Text.pack "Dockerfile"
-    analyze ast = Seq.unstableSort ( Hadolint.analyze def ast )
 
 jsStringToText :: JSString -> Text.Text
 jsStringToText = Text.pack . fromJSString

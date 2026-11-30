@@ -9,14 +9,15 @@ import Hadolint.Rule
 import Hadolint.Shell qualified as Shell
 import Language.Docker.Syntax
 
-data Acc
-  = Acc
-      { stageIdx :: Int,
-        stageAliases :: Map.Map Int Text.Text,
-        envs :: Map.Map Int (Set.Set Text.Text),
-        args :: Set.Set Text.Text
-      }
-  | Empty
+-- | What is known about the stages so far. The rule's state is @Maybe Acc@:
+-- it is Nothing until the first `ENV`, `ARG` or `FROM`, and each of them
+-- produces an 'Acc'.
+data Acc = Acc
+  { stageIdx :: Int,
+    stageAliases :: Map.Map Int Text.Text,
+    envs :: Map.Map Int (Set.Set Text.Text),
+    args :: Set.Set Text.Text
+  }
   deriving (Show)
 
 rule :: Rule Shell.ParsedShell
@@ -24,7 +25,7 @@ rule = dl3041 <> onbuild dl3041
 {-# INLINEABLE rule #-}
 
 dl3041 :: Rule Shell.ParsedShell
-dl3041 = customRule check (emptyState Empty)
+dl3041 = customRule check (emptyState Nothing)
   where
     code = "DL3041"
     severity = DLWarningC
@@ -35,9 +36,9 @@ dl3041 = customRule check (emptyState Empty)
           && foldArguments (all moduleVersionFixed . dnfModules) a =
           st
       | otherwise = st |> addFail CheckFailure {..}
-    check _ st (Env pairs) = st |> modify (registerEnvs pairs)
-    check _ st (Arg arg _) = st |> modify (registerArg arg)
-    check _ st (From bi) = st |> modify (newStage bi)
+    check _ st (Env pairs) = st |> modify (Just . registerEnvs pairs)
+    check _ st (Arg arg _) = st |> modify (Just . registerArg arg)
+    check _ st (From bi) = st |> modify (Just . newStage bi)
     check _ st _ = st
 {-# INLINEABLE dl3041 #-}
 
@@ -52,7 +53,7 @@ dnfPackages args =
     arg <- installFilter cmd
   ]
 
-packageVersionFixed :: Acc -> Text.Text -> Bool
+packageVersionFixed :: Maybe Acc -> Text.Text -> Bool
 packageVersionFixed acc package
   | length parts <= 1 = False -- No dashes, definitively no version
   | ".rpm" `Text.isSuffixOf` package = True -- rpm files always have a version
@@ -61,9 +62,9 @@ packageVersionFixed acc package
   where
     parts = Text.splitOn "-" package
 
-envDefined :: Acc -> Text.Text -> Bool
-envDefined Empty _ = False
-envDefined (Acc stageIdx _ envs args) package =
+envDefined :: Maybe Acc -> Text.Text -> Bool
+envDefined Nothing _ = False
+envDefined (Just (Acc stageIdx _ envs args)) package =
   any (`varInText` package) (thisStage envs)
     || any (`varInText` package) args
   where
@@ -141,15 +142,15 @@ flagsWithValue =
     "x"
   ]
 
-registerEnvs :: Pairs -> Acc -> Acc
-registerEnvs pairs Empty =
+registerEnvs :: Pairs -> Maybe Acc -> Acc
+registerEnvs pairs Nothing =
   Acc
     { stageIdx = 0,
       stageAliases = Map.singleton 0 (Text.pack ""),
       envs = Map.singleton 0 (Set.fromList (map fst pairs)),
       args = Set.empty
     }
-registerEnvs pairs (Acc stageIdx stageAliases envs args) =
+registerEnvs pairs (Just (Acc stageIdx stageAliases envs args)) =
   Acc
     { stageIdx,
       stageAliases,
@@ -159,15 +160,15 @@ registerEnvs pairs (Acc stageIdx stageAliases envs args) =
   where
     stageEnvs = Set.union (Set.fromList (map fst pairs))
 
-registerArg :: Text.Text -> Acc -> Acc
-registerArg arg Empty =
+registerArg :: Text.Text -> Maybe Acc -> Acc
+registerArg arg Nothing =
   Acc
     { stageIdx = 0,
       stageAliases = Map.singleton 0 (Text.pack ""),
       envs = Map.singleton 0 Set.empty,
       args = Set.singleton arg
     }
-registerArg arg (Acc stageIdx stageAliases envs args) =
+registerArg arg (Just (Acc stageIdx stageAliases envs args)) =
   Acc
     { stageIdx,
       stageAliases,
@@ -175,22 +176,22 @@ registerArg arg (Acc stageIdx stageAliases envs args) =
       args = Set.insert arg args
     }
 
-newStage :: BaseImage -> Acc -> Acc
-newStage (BaseImage _ _ _ Nothing _) Empty =
+newStage :: BaseImage -> Maybe Acc -> Acc
+newStage (BaseImage _ _ _ Nothing _) Nothing =
   Acc
     { stageIdx = 1,
       stageAliases = Map.singleton 1 (Text.pack ""),
       envs = Map.singleton 1 Set.empty,
       args = Set.empty
     }
-newStage (BaseImage _ _ _ (Just alias) _) Empty =
+newStage (BaseImage _ _ _ (Just alias) _) Nothing =
   Acc
     { stageIdx = 1,
       stageAliases = Map.singleton 1 (unImageAlias alias),
       envs = Map.singleton 1 Set.empty,
       args = Set.empty
     }
-newStage (BaseImage image _ _ alias _) (Acc stageIdx stageAliases envs args) =
+newStage (BaseImage image _ _ alias _) (Just (Acc stageIdx stageAliases envs args)) =
   Acc
     { stageIdx = stageIdx + 1,
       stageAliases = Map.insert (stageIdx + 1) (als alias) stageAliases,

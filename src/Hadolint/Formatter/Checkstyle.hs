@@ -74,8 +74,7 @@ toFile result filePathInReport =
       elementNodes = renderNodes result
     }
   where
-    filepath = if null filePathInReport then filename result else getFilePath filePathInReport
-    filename Result {fileName=fn} = fn
+    filepath = maybe (fileName result) Text.pack filePathInReport
 
 renderResults ::
   (Foldable f, VisualStream s, TraversableStream s, ShowErrorComponent e) =>
@@ -99,8 +98,3 @@ hWrite handle results filePathInReport =
           documentRoot = renderResults results filePathInReport,
           documentEpilogue = []
         }
-
-
-getFilePath :: Maybe FilePath -> Text.Text
-getFilePath Nothing = ""
-getFilePath (Just filePath) = Text.pack filePath
