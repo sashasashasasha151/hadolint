@@ -30,8 +30,8 @@ lintIO ::
   NonEmpty.NonEmpty FilePath ->
   IO (NonEmpty.NonEmpty (Format.Result Text DockerfileError))
 lintIO config dFiles = do
-  parsedFiles <- mapM parseFile (NonEmpty.toList dFiles)
-  return $ NonEmpty.fromList (lint config parsedFiles)
+  parsedFiles <- mapM parseFile dFiles
+  return $ lintNonEmpty config parsedFiles
   where
     parseFile :: String -> IO (Text, Either Error Dockerfile)
     parseFile "-" = do
@@ -45,16 +45,23 @@ lint ::
   Configuration ->
   [(Text, Either Error Dockerfile)] ->
   [Format.Result Text DockerfileError]
-lint config parsedFiles = gather results `Parallel.using` parallelRun
-  where
-    gather = fmap (uncurry Format.toResult)
-    results =
-      [ ( name,
-          fmap (analyze config) parseResult
-        )
-        | (name, parseResult) <- parsedFiles
-      ]
-    parallelRun = Parallel.parList Parallel.rseq
+lint config parsedFiles =
+  fmap (lintOne config) parsedFiles `Parallel.using` Parallel.parList Parallel.rseq
+
+-- | Like 'lint', but statically guarantees one result per input file.
+lintNonEmpty ::
+  Configuration ->
+  NonEmpty.NonEmpty (Text, Either Error Dockerfile) ->
+  NonEmpty.NonEmpty (Format.Result Text DockerfileError)
+lintNonEmpty config parsedFiles =
+  fmap (lintOne config) parsedFiles `Parallel.using` Parallel.parTraversable Parallel.rseq
+
+lintOne ::
+  Configuration ->
+  (Text, Either Error Dockerfile) ->
+  Format.Result Text DockerfileError
+lintOne config (name, parseResult) =
+  Format.toResult name (fmap (analyze config) parseResult)
 
 analyze :: Configuration -> Dockerfile -> Failures
 analyze config dockerfile = fixer process

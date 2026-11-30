@@ -112,12 +112,11 @@ run config dockerfile = Seq.filter shouldKeep failed
         Just set -> set
         _ -> Set.empty
 
+    -- The innermost stage pragma set: the one registered at the greatest line
+    -- strictly before the failure.
     stageIgnores :: Int -> Set.Set RuleCode
-    stageIgnores line = do
-      let ls = 0:[x | x <- SMap.keys stageIgnored, x < line]
-      case SMap.lookup (last ls) stageIgnored of
-        Just set -> set
-        _ -> Set.empty
+    stageIgnores line =
+      maybe Set.empty snd (SMap.lookupLT line stageIgnored)
 
     globalIgnores :: Set.Set RuleCode
     globalIgnores = globalIgnored
