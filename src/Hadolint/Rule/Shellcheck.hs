@@ -38,18 +38,21 @@ scrule = customRule check (emptyState Empty)
       case Hadolint.Pragma.parseShell com of
         Just sh -> st |> modify (shellPragma sh)
         _ -> st
-    check line st (Run (RunArgs args@(ArgumentsText _) _)) = getFailures line args (state st) |> foldr addFail st
+    check line st (Run (RunArgs args@(ArgumentsText _) _)) =
+      getFailures line args (state st) |> maybe st (`addFail` st)
     check _ st (Run (RunArgs (ArgumentsList _) _)) = st
     check _ st _ = st
 
     getFailures line args Empty = foldArguments (runShellCheck line Shell.defaultShellOpts) args
     getFailures line args s = foldArguments (runShellCheck line (opts s)) args
 
+    -- All findings of one RUN share its line. Only the last of them is
+    -- reported: this keeps the behaviour of the former @Set.fromList@ over
+    -- an 'Ord' instance that compared lines only (see INVARIANTS.md, B1).
     runShellCheck line options script =
-      Set.fromList
-        [ toFailure line c
-          | c <- Shell.shellcheck options script
-        ]
+      lastMaybe [toFailure line c | c <- Shell.shellcheck options script]
+
+    lastMaybe = foldl (\_ x -> Just x) Nothing
 {-# INLINEABLE scrule #-}
 
 newStage :: BaseImage -> Acc -> Acc
@@ -213,4 +216,4 @@ getDLSeverity s =
     ShellCheck.Interface.WarningC -> DLWarningC
     ShellCheck.Interface.InfoC -> DLInfoC
     ShellCheck.Interface.StyleC -> DLStyleC
-    _ -> DLErrorC
+    ShellCheck.Interface.ErrorC -> DLErrorC

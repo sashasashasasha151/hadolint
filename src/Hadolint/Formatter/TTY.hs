@@ -53,4 +53,4 @@ colorizedSeverity s =
     DLWarningC -> formatWith [bold, yellow] $ severityText s
     DLInfoC -> formatWith [green] $ severityText s
     DLStyleC -> formatWith [cyan] $ severityText s
-    _ -> severityText s
+    DLIgnoreC -> severityText s

@@ -1,3 +1,5 @@
+{-# LANGUAGE ApplicativeDo #-}
+
 module Hadolint.Config.Commandline
   ( CommandlineConfig (..),
     parseCommandline
@@ -19,7 +21,9 @@ import Hadolint.Rule
     readEitherSeverity
   )
 import Options.Applicative
-  ( Parser,
+  ( FlagFields,
+    Mod,
+    Parser,
     ReadM,
     action,
     argument,
@@ -50,14 +54,16 @@ data CommandlineConfig =
   deriving (Eq, Show)
 
 parseCommandline :: Parser CommandlineConfig
-parseCommandline =
-  CommandlineConfig
-    <$> parseVersion
-    <*> parseConfigFile
-    <*> parseFiles
-    <*> parseFilePathInReportOption
-    <*> parseOutput
-    <*> parseConfiguration
+parseCommandline = do
+  -- ApplicativeDo: the options are combined in the order written here,
+  -- which is also the order in which they are listed in @--help@.
+  showVersion <- parseVersion
+  configFile <- parseConfigFile
+  dockerfiles <- parseFiles
+  filePathInReportOption <- parseFilePathInReportOption
+  output <- parseOutput
+  configuration <- parseConfiguration
+  pure CommandlineConfig {..}
   where
     parseVersion = switch (long "version" <> short 'v' <> help "Show version")
 
@@ -94,52 +100,44 @@ parseCommandline =
             )
         )
 
-    parseConfiguration =
-      PartialConfiguration
-        <$> parseNoFail
-        <*> parseNoColor
-        <*> parseVerbose
-        <*> parseOutputFormat
-        <*> parseErrorList
-        <*> parseWarningList
-        <*> parseInfoList
-        <*> parseStyleList
-        <*> parseIgnoreList
-        <*> parseAllowedRegistries
-        <*> parseLabelSchema
-        <*> parseStrictlabels
-        <*> parseDisableIgnorePragma
-        <*> parseFailureThreshold
+    parseConfiguration = do
+      partialNoFail <- parseNoFail
+      partialNoColor <- parseNoColor
+      partialVerbose <- parseVerbose
+      partialFormats <- parseOutputFormat
+      partialErrorRules <- parseErrorList
+      partialWarningRules <- parseWarningList
+      partialInfoRules <- parseInfoList
+      partialStyleRules <- parseStyleList
+      partialIgnoreRules <- parseIgnoreList
+      partialAllowedRegistries <- parseAllowedRegistries
+      partialLabelSchema <- parseLabelSchema
+      partialStrictLabels <- parseStrictlabels
+      partialDisableIgnorePragma <- parseDisableIgnorePragma
+      partialFailureThreshold <- parseFailureThreshold
+      pure PartialConfiguration {..}
 
-    -- All optional flags with boolean value must not have a default value. The
-    -- optional parser then converts it to Nothing.
-    -- This is to ensure if they are not set, this is correctly mirrored in the
-    -- parsed Configuration and then their behaviour with respect to
-    -- configurations from environment variables or config files is correct.
+    -- All optional flags with boolean value must not have a default value:
+    -- they are built with 'optionalFlag', which yields Nothing when the flag
+    -- is absent, so that environment variables and config files still apply.
     parseNoFail =
-      optional
-        ( flag' True
-            ( long "no-fail"
-                <> help "Don't exit with a failure status code when any rule is\
-                        \ violated"
-            )
+      optionalFlag
+        ( long "no-fail"
+            <> help "Don't exit with a failure status code when any rule is\
+                    \ violated"
         )
 
     parseNoColor =
-      optional
-        ( flag' True
-            ( long "no-color"
-              <> help "Don't colorize output"
-            )
+      optionalFlag
+        ( long "no-color"
+          <> help "Don't colorize output"
         )
 
     parseVerbose =
-      optional
-        ( flag' True
-            ( long "verbose"
-                <> short 'V'
-                <> help "Enables verbose logging of hadolint's output to stderr"
-            )
+      optionalFlag
+        ( long "verbose"
+            <> short 'V'
+            <> help "Enables verbose logging of hadolint's output to stderr"
         )
 
     parseOutputFormat =
@@ -236,21 +234,17 @@ parseCommandline =
           )
 
     parseStrictlabels =
-      optional
-        ( flag' True
-            ( long "strict-labels"
-                <> help "Do not permit labels other than specified in\
-                        \ `label-schema`"
-            )
+      optionalFlag
+        ( long "strict-labels"
+            <> help "Do not permit labels other than specified in\
+                    \ `label-schema`"
         )
 
     parseDisableIgnorePragma =
-      optional
-        ( flag' True
-            ( long "disable-ignore-pragma"
-                <> help "Disable inline ignore pragmas \
-                        \ `# hadolint ignore=DLxxxx`"
-            )
+      optionalFlag
+        ( long "disable-ignore-pragma"
+            <> help "Disable inline ignore pragmas \
+                    \ `# hadolint ignore=DLxxxx`"
         )
 
     parseFailureThreshold =
@@ -273,6 +267,13 @@ parseCommandline =
                     "none"
                   ]
           )
+
+
+-- | A boolean flag that is 'Nothing' when it is not given, so that it does
+-- not override the environment or the config file. Use this, never
+-- 'Options.Applicative.switch', for every optional boolean setting.
+optionalFlag :: Mod FlagFields Bool -> Parser (Maybe Bool)
+optionalFlag modifiers = optional (flag' True modifiers)
 
 
 type SingleLabelSchema = (LabelName, LabelType)

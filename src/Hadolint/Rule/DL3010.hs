@@ -36,11 +36,12 @@ rule = veryCustomRule check (emptyState Empty) markFailures
 
     markFailures :: State Acc -> Failures
     markFailures (State fails (Acc _ e)) =
-      Set.foldl' (Seq.|>) fails (Set.map makeFail e)
+      Set.foldl' (\acc l -> acc Seq.|> makeFail l) fails (Set.map fst e)
     markFailures st = failures st
 
-    makeFail :: (Linenumber, Text.Text) -> CheckFailure
-    makeFail (line, _) = CheckFailure {..}
+    -- One failure per line, however many archives that line extracted.
+    makeFail :: Linenumber -> CheckFailure
+    makeFail line = CheckFailure {..}
 {-# INLINEABLE rule #-}
 
 extractsThisArchive :: (Linenumber, Text.Text) -> Shell.Command -> Bool

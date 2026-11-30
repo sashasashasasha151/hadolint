@@ -17,13 +17,38 @@ infixl 0 |>
 (|>) :: a -> (a -> b) -> b
 x |> f = f x
 
+-- | Severity of a rule violation.
+--
+-- The ordering is given by 'severityRank', not by the order in which the
+-- constructors are declared: @DLErrorC@ is the most severe and compares
+-- smallest. @--failure-threshold@ relies on this (@severity <= cutoff@).
 data DLSeverity
   = DLErrorC
   | DLWarningC
   | DLInfoC
   | DLStyleC
   | DLIgnoreC
-  deriving (Eq, Ord, Show, Generic)
+  deriving (Eq, Show, Generic, Enum, Bounded)
+
+-- | Rank of a severity: the lower, the more severe.
+severityRank :: DLSeverity -> Int
+severityRank DLErrorC = 0
+severityRank DLWarningC = 1
+severityRank DLInfoC = 2
+severityRank DLStyleC = 3
+severityRank DLIgnoreC = 4
+
+instance Ord DLSeverity where
+  compare a b = compare (severityRank a) (severityRank b)
+
+-- | The canonical name of a severity, as accepted in configuration and on
+-- the command line and as shown by @--verbose@.
+severityName :: DLSeverity -> Text
+severityName DLErrorC = "error"
+severityName DLWarningC = "warning"
+severityName DLInfoC = "info"
+severityName DLStyleC = "style"
+severityName DLIgnoreC = "ignore"
 
 instance Yaml.FromYAML DLSeverity where
   parseYAML = withSeverity pure
@@ -39,22 +64,15 @@ withSeverity f v@(Yaml.Scalar _ (Yaml.SStr b)) =
 withSeverity _ v = Yaml.typeMismatch "severity" v
 
 readEitherSeverity :: Text -> Either String DLSeverity
-readEitherSeverity "error" = Right DLErrorC
-readEitherSeverity "warning" = Right DLWarningC
-readEitherSeverity "info" = Right DLInfoC
-readEitherSeverity "style" = Right DLStyleC
-readEitherSeverity "ignore" = Right DLIgnoreC
-readEitherSeverity "none" = Right DLIgnoreC
-readEitherSeverity t = Left ("Invalid severity: " ++ unpack t)
+readEitherSeverity t =
+  maybe (Left ("Invalid severity: " ++ unpack t)) Right (readMaybeSeverity t)
 
+-- | Parses every 'severityName', plus @none@ as an alias of @ignore@.
 readMaybeSeverity :: Text -> Maybe DLSeverity
-readMaybeSeverity "error" = Just DLErrorC
-readMaybeSeverity "warning" = Just DLWarningC
-readMaybeSeverity "info" = Just DLInfoC
-readMaybeSeverity "style" = Just DLStyleC
-readMaybeSeverity "ignore" = Just DLIgnoreC
-readMaybeSeverity "none" = Just DLIgnoreC
-readMaybeSeverity _ = Nothing
+readMaybeSeverity t = lookup t severityNames
+  where
+    severityNames =
+      [(severityName s, s) | s <- [minBound .. maxBound]] <> [("none", DLIgnoreC)]
 
 instance Semigroup DLSeverity where _ <> s2 = s2
 
@@ -64,11 +82,7 @@ instance Default DLSeverity where
   def = DLInfoC
 
 instance Pretty DLSeverity where
-  pretty DLErrorC = "error"
-  pretty DLWarningC = "warning"
-  pretty DLInfoC = "info"
-  pretty DLStyleC = "style"
-  pretty DLIgnoreC = "ignore"
+  pretty = pretty . severityName
 
 
 newtype RuleCode = RuleCode {unRuleCode :: Text}
@@ -92,8 +106,19 @@ data CheckFailure = CheckFailure
   }
   deriving (Show, Eq)
 
-instance Ord CheckFailure where
-  a `compare` b = line a `compare` line b
+-- There is deliberately no @Ord CheckFailure@ instance. Ordering failures
+-- by line alone is not consistent with 'Eq', so such an instance would make
+-- @Set CheckFailure@ and @Map CheckFailure@ silently merge distinct failures
+-- that share a line. Use 'compareByLine' or 'sortByLine' explicitly.
+
+-- | Compares failures by line number only.
+compareByLine :: CheckFailure -> CheckFailure -> Ordering
+compareByLine a b = compare (line a) (line b)
+
+-- | Sorts failures by line number. The relative order of failures on the
+-- same line is unspecified (this is an unstable sort).
+sortByLine :: Seq.Seq CheckFailure -> Seq.Seq CheckFailure
+sortByLine = Seq.unstableSortBy compareByLine
 
 
 type Failures = Seq.Seq CheckFailure
@@ -116,18 +141,26 @@ data LabelType
   | SemVer
   | Spdx
   | Url
-  deriving (Eq, Show)
+  deriving (Eq, Show, Enum, Bounded)
 
+-- | The canonical name of a label type, as accepted in configuration and on
+-- the command line and as shown by @--verbose@.
+labelTypeName :: LabelType -> Text
+labelTypeName Email = "email"
+labelTypeName GitHash = "hash"
+labelTypeName RawText = "text"
+labelTypeName Rfc3339 = "rfc3339"
+labelTypeName SemVer = "semver"
+labelTypeName Spdx = "spdx"
+labelTypeName Url = "url"
+
+-- | Parses every 'labelTypeName', plus the empty text as 'RawText'.
 readEitherLabelType :: Text -> Either Text LabelType
-readEitherLabelType "email" = Right Email
-readEitherLabelType "hash" = Right GitHash
-readEitherLabelType "text" = Right RawText
-readEitherLabelType "rfc3339" = Right Rfc3339
-readEitherLabelType "semver" = Right SemVer
-readEitherLabelType "spdx" = Right Spdx
-readEitherLabelType "url" = Right Url
-readEitherLabelType "" = Right RawText
-readEitherLabelType t = Left ("invalid label type: " <> t)
+readEitherLabelType t =
+  maybe (Left ("invalid label type: " <> t)) Right (lookup t labelTypeNames)
+  where
+    labelTypeNames =
+      [(labelTypeName lt, lt) | lt <- [minBound .. maxBound]] <> [("", RawText)]
 
 instance Yaml.FromYAML LabelType where
   parseYAML = withLabelType pure
@@ -140,13 +173,7 @@ withLabelType f v@(Yaml.Scalar _ (Yaml.SStr b)) =
 withLabelType _ v = Yaml.typeMismatch "labeltype" v
 
 instance Pretty LabelType where
-  pretty RawText = "text"
-  pretty Url = "url"
-  pretty Spdx = "spdx"
-  pretty GitHash = "hash"
-  pretty Rfc3339 = "rfc3339"
-  pretty SemVer = "semver"
-  pretty Email = "email"
+  pretty = pretty . labelTypeName
 
 type LabelSchema = Map.Map LabelName LabelType
 

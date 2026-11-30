@@ -160,4 +160,6 @@ hWrite handle results =
 toSeverity :: DLSeverity -> Text.Text
 toSeverity DLErrorC = "error"
 toSeverity DLWarningC = "warning"
-toSeverity _ = "note"
+toSeverity DLInfoC = "note"
+toSeverity DLStyleC = "note"
+toSeverity DLIgnoreC = "note"

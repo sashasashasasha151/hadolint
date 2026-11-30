@@ -8,6 +8,7 @@ module Hadolint.Formatter.Format
     errorPositionPretty,
     severityText,
     stripNewlines,
+    outputFormatName,
     readMaybeOutputFormat,
     toResult,
   )
@@ -38,19 +39,24 @@ data OutputFormat
   | Sarif
   | SonarQube
   | TTY
-  deriving (Eq, Show)
+  deriving (Eq, Show, Enum, Bounded)
+
+-- | The canonical name of an output format, as accepted by @--format@,
+-- @HADOLINT_FORMAT@ and the config file, and as shown by @--verbose@.
+outputFormatName :: OutputFormat -> Text
+outputFormatName Checkstyle = "checkstyle"
+outputFormatName Codacy = "codacy"
+outputFormatName CodeclimateJson = "codeclimate"
+outputFormatName GitLabCodeclimateJson = "gitlab_codeclimate"
+outputFormatName Gnu = "gnu"
+outputFormatName JUnit = "junit"
+outputFormatName Json = "json"
+outputFormatName Sarif = "sarif"
+outputFormatName SonarQube = "sonarqube"
+outputFormatName TTY = "tty"
 
 instance Pretty OutputFormat where
-  pretty Checkstyle = "checkstyle"
-  pretty Codacy = "codacy"
-  pretty CodeclimateJson = "codeclimate"
-  pretty GitLabCodeclimateJson = "gitlab_codeclimate"
-  pretty Gnu = "gnu"
-  pretty JUnit = "junit"
-  pretty Json = "json"
-  pretty Sarif = "sarif"
-  pretty SonarQube = "sonarqube"
-  pretty TTY = "tty"
+  pretty = pretty . outputFormatName
 
 instance Semigroup OutputFormat where
   _ <> f = f
@@ -75,17 +81,8 @@ instance Default OutputFormat where
   def = TTY
 
 readMaybeOutputFormat :: Text -> Maybe OutputFormat
-readMaybeOutputFormat "checkstyle" = Just Checkstyle
-readMaybeOutputFormat "codacy" = Just Codacy
-readMaybeOutputFormat "codeclimate" = Just CodeclimateJson
-readMaybeOutputFormat "gitlab_codeclimate" = Just GitLabCodeclimateJson
-readMaybeOutputFormat "gnu" = Just Gnu
-readMaybeOutputFormat "junit" = Just JUnit
-readMaybeOutputFormat "json" = Just Json
-readMaybeOutputFormat "sarif" = Just Sarif
-readMaybeOutputFormat "sonarqube" = Just SonarQube
-readMaybeOutputFormat "tty" = Just TTY
-readMaybeOutputFormat _ = Nothing
+readMaybeOutputFormat t =
+  lookup t [(outputFormatName f, f) | f <- [minBound .. maxBound]]
 
 
 data Result s e = Result
@@ -98,7 +95,7 @@ toResult :: Text.Text -> Either (ParseErrorBundle s e) Hadolint.Rule.Failures ->
 toResult file res =
   case res of
     Left err -> Result file (Seq.singleton err) mempty
-    Right c -> Result file mempty (Seq.unstableSort c)
+    Right c -> Result file mempty (Hadolint.Rule.sortByLine c)
 
 severityText :: Hadolint.Rule.DLSeverity -> Text.Text
 severityText s =
@@ -107,7 +104,7 @@ severityText s =
     Hadolint.Rule.DLWarningC -> "warning"
     Hadolint.Rule.DLInfoC -> "info"
     Hadolint.Rule.DLStyleC -> "style"
-    _ -> ""
+    Hadolint.Rule.DLIgnoreC -> "" -- dropped by 'Hadolint.Lint.fixSeverity'
 
 stripNewlines :: String -> String
 stripNewlines =

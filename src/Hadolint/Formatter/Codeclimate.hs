@@ -108,7 +108,7 @@ severityText severity =
     DLWarningC -> "major"
     DLInfoC -> "info"
     DLStyleC -> "minor"
-    _ -> ""
+    DLIgnoreC -> ""
 
 generateFingerprint :: Issue -> Char8.ByteString
 generateFingerprint = B16.encode . SHA1.hashlazy . encode

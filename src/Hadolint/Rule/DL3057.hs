@@ -41,9 +41,11 @@ rule = veryCustomRule check (emptyState Empty) markFailures
     check _ state _ = state
 
     markFailures :: State Acc -> Failures
-    markFailures (State fails (Acc _ _ b)) = Set.foldl' (Seq.|>) fails (Set.map makeFail b)
+    markFailures (State fails (Acc _ _ b)) = Set.foldl' (\acc l -> acc Seq.|> makeFail l) fails (Set.map stageLine b)
     markFailures st = failures st
-    makeFail (StageID _ _ line) = CheckFailure {..}
+    -- One failure per FROM line.
+    stageLine (StageID _ _ l) = l
+    makeFail line = CheckFailure {..}
 {-# INLINEABLE rule #-}
 
 currentStage :: Text.Text -> StageID -> Acc -> Acc

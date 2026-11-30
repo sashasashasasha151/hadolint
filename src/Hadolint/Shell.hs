@@ -119,7 +119,7 @@ nonPosixShells = ["pwsh", "powershell", "cmd"]
 -- for the "-o pipefail" check) work regardless of which absolute path a
 -- shell happens to be installed under.
 shellBasename :: Text.Text -> Text.Text
-shellBasename = last . Text.splitOn "/"
+shellBasename = Text.takeWhileEnd (/= '/')
 
 hasUnsupportedShebang :: Text.Text -> Bool
 hasUnsupportedShebang script =

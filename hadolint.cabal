@@ -45,6 +45,8 @@ library
     Hadolint.Pragma
     Hadolint.Process
     Hadolint.Rule
+    Hadolint.Rule.Common.StageFlag
+    Hadolint.Rule.Common.StageVars
     Hadolint.Rule.DL1001
     Hadolint.Rule.DL3000
     Hadolint.Rule.DL3001
@@ -140,6 +142,7 @@ library
     -Wall -Wcompat -Wincomplete-record-updates
     -Wincomplete-uni-patterns -Wredundant-constraints
     -optP-Wno-nonportable-include-path -flate-dmd-anal
+    -Werror=missing-fields -Werror=incomplete-patterns
 
   build-depends:
       aeson                 >=2.2.3    && <2.3
@@ -195,6 +198,7 @@ executable hadolint
     -Wall -Wcompat -Wincomplete-record-updates
     -Wincomplete-uni-patterns -Wredundant-constraints
     -optP-Wno-nonportable-include-path -flate-dmd-anal
+    -Werror=missing-fields -Werror=incomplete-patterns
 
   -- The wasm32-wasi backend has no threaded RTS, and `-N5` would not be a
   -- valid RTS option there. The native build keeps exactly the flags it had.
