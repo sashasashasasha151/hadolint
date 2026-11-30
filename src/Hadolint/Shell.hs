@@ -294,7 +294,12 @@ dropFlagArg flagsToDrop Command {name, arguments, flags} = Command name filtered
   where
     idsToDrop =
       Set.fromList
-        [getValueId fId arguments | CmdPart f fId <- flags, f `elem` flagsToDrop, not (hasInlineValue fId)]
+        [ vId
+          | CmdPart f fId <- flags,
+            f `elem` flagsToDrop,
+            not (hasInlineValue fId),
+            Just vId <- [getValueId fId arguments]
+        ]
     hasInlineValue fId = or ["=" `Text.isInfixOf` a | CmdPart a aId <- arguments, aId == fId]
     filteredArgs = [arg | arg@(CmdPart _ aId) <- arguments, not (aId `Set.member` idsToDrop)]
 
@@ -304,11 +309,16 @@ dropFlagArg flagsToDrop Command {name, arguments, flags} = Command name filtered
 getFlagArg :: Text.Text -> Command -> [Text.Text]
 getFlagArg flag Command {arguments, flags} = extractArgs
   where
-    idsToGet = Set.fromList [getValueId fId arguments | CmdPart f fId <- flags, f == flag]
+    idsToGet = Set.fromList [vId | CmdPart f fId <- flags, f == flag, Just vId <- [getValueId fId arguments]]
     extractArgs = [arg | (CmdPart arg aId) <- arguments, aId `Set.member` idsToGet]
 
-getValueId :: Int -> [CmdPart] -> Int
-getValueId fId flags = foldl min (maxBound :: Int) $ filter (> fId) $ map partId flags
+-- | The id of the first part after the flag with id @fId@, which holds the
+-- flag's value, or 'Nothing' when the flag is the last part.
+getValueId :: Int -> [CmdPart] -> Maybe Int
+getValueId fId parts =
+  case filter (> fId) (map partId parts) of
+    [] -> Nothing
+    ids -> Just (minimum ids)
 
 -- | Check if a command contains a program call in the Run instruction
 usingProgram :: Text.Text -> ParsedShell -> Bool

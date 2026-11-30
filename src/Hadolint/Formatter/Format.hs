@@ -1,6 +1,9 @@
 module Hadolint.Formatter.Format
   ( OutputFormat (..),
     Result (..),
+    Outcome (..),
+    resultErrors,
+    resultChecks,
     Text.Megaparsec.Error.errorBundlePretty,
     errorMessage,
     errorMessageLine,
@@ -88,17 +91,34 @@ readMaybeOutputFormat "tty" = Just TTY
 readMaybeOutputFormat _ = Nothing
 
 
+-- | The report for one file.
 data Result s e = Result
   { fileName :: Text.Text,
-    errors :: Seq (ParseErrorBundle s e),
-    checks :: Hadolint.Rule.Failures
+    outcome :: Outcome s e
   }
+
+-- | A file either failed to parse, and has exactly one parse error and no
+-- checks, or it parsed and has the failures found by the rules.
+data Outcome s e
+  = ParseFailed (ParseErrorBundle s e)
+  | Linted Hadolint.Rule.Failures
+
+-- | The parse errors of a result, for formatters that print errors and checks
+-- in one sequence. There are none, or exactly one.
+resultErrors :: Result s e -> Seq (ParseErrorBundle s e)
+resultErrors Result {outcome = ParseFailed err} = Seq.singleton err
+resultErrors Result {outcome = Linted _} = Seq.empty
+
+-- | The failures of a result. There are none when the file failed to parse.
+resultChecks :: Result s e -> Hadolint.Rule.Failures
+resultChecks Result {outcome = Linted checks} = checks
+resultChecks Result {outcome = ParseFailed _} = Seq.empty
 
 toResult :: Text.Text -> Either (ParseErrorBundle s e) Hadolint.Rule.Failures -> Result s e
 toResult file res =
   case res of
-    Left err -> Result file (Seq.singleton err) mempty
-    Right c -> Result file mempty (Seq.unstableSort c)
+    Left err -> Result file (ParseFailed err)
+    Right c -> Result file (Linted (Seq.unstableSort c))
 
 severityText :: Hadolint.Rule.DLSeverity -> Text.Text
 severityText s =

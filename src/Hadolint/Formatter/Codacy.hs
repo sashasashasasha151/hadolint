@@ -7,7 +7,7 @@ import Data.Aeson hiding (Result)
 import qualified Data.ByteString.Lazy.Char8 as B
 import Data.Sequence (Seq)
 import qualified Data.Text as Text
-import Hadolint.Formatter.Format (Result (..), errorPosition)
+import Hadolint.Formatter.Format (Result (..), errorPosition, resultChecks, resultErrors)
 import Hadolint.Rule (CheckFailure (..), RuleCode (..))
 import System.IO
 import Text.Megaparsec (TraversableStream)
@@ -48,8 +48,10 @@ checkToIssue filename CheckFailure {..} =
     }
 
 formatResult :: (VisualStream s, TraversableStream s, ShowErrorComponent e) => Result s e -> Seq Issue
-formatResult (Result filename errors checks) = allIssues
+formatResult result@(Result filename _) = allIssues
   where
+    errors = resultErrors result
+    checks = resultChecks result
     allIssues = errorMessages <> checkMessages
     errorMessages = fmap errorToIssue errors
     checkMessages = fmap (checkToIssue filename) checks

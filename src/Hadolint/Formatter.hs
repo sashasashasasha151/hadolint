@@ -1,6 +1,7 @@
 module Hadolint.Formatter
   ( OutputFormat (..),
     Result (..),
+    Outcome (..),
     write,
     readMaybeOutputFormat,
   )
@@ -39,7 +40,9 @@ hWrite handle format nocolor filePathInReport allResults =
     Json -> FormatJson.hWrite handle allResults
     Sarif -> FormatSarif.hWrite handle allResults
     SonarQube -> FormatSonarQube.hWrite handle allResults filePathInReport
-    TTY -> FormatTTY.hWrite handle allResults nocolor
+    TTY -> FormatTTY.hWrite handle allResults colorMode
+  where
+    colorMode = if nocolor then FormatTTY.NoColor else FormatTTY.Colored
 
 
 write :: Foldable f =>
@@ -52,13 +55,22 @@ write :: Foldable f =>
 write paths formats nocolor filePathInReport allResults =
   mapM_ writePath ziplist
   where
-    ziplist = zipWithDef "-" TTY paths formats
-    writePath ( p, f ) =
-      if p == "-" then hWrite stdout f nocolor filePathInReport allResults
-      else withFile p WriteMode (\h -> hWrite h f nocolor filePathInReport allResults)
+    ziplist = zipWithDef StdOut TTY (fmap toDestination paths) formats
+    writePath ( dest, f ) =
+      case dest of
+        StdOut -> hWrite stdout f nocolor filePathInReport allResults
+        ToFile p -> withFile p WriteMode (\h -> hWrite h f nocolor filePathInReport allResults)
 
 
-zipWithDef :: FilePath -> OutputFormat -> [FilePath] -> [OutputFormat] -> [(FilePath, OutputFormat)]
+-- | Where a report is written. The output path @-@ given on the command line
+-- means standard output.
+data Destination = StdOut | ToFile FilePath
+
+toDestination :: FilePath -> Destination
+toDestination "-" = StdOut
+toDestination p = ToFile p
+
+zipWithDef :: Destination -> OutputFormat -> [Destination] -> [OutputFormat] -> [(Destination, OutputFormat)]
 zipWithDef defP defF []     []     = [(defP, defF)]
 zipWithDef defP _    []     [f]    = [(defP, f)]
 zipWithDef _    defF [p]    []     = [(p, defF)]

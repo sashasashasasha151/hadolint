@@ -106,6 +106,27 @@ data State a = State
   deriving (Show)
 
 
+-- | An entry of the trusted registries list. It is a pattern, not a registry
+-- name: @*@ allows any registry, @*.example.com@ any registry ending in
+-- @.example.com@, @example.*@ any registry starting with @example.@, and any
+-- other text exactly that registry. Use 'matchRegistry' to test a 'Registry'.
+newtype RegistryPattern = RegistryPattern {unRegistryPattern :: Text}
+  deriving (Eq, Ord, Show)
+
+instance IsString RegistryPattern where
+  fromString = RegistryPattern . Text.pack
+
+-- | Whether the registry is allowed by the pattern.
+matchRegistry :: RegistryPattern -> Registry -> Bool
+matchRegistry (RegistryPattern allow) (Registry registry)
+  | allow == star = True
+  | star `Text.isPrefixOf` allow = Text.drop 1 allow `Text.isSuffixOf` registry
+  | star `Text.isSuffixOf` allow = Text.dropEnd 1 allow `Text.isPrefixOf` registry
+  | otherwise = registry == allow
+  where
+    star = Text.pack "*"
+
+
 type LabelName = Text.Text
 
 data LabelType

@@ -49,8 +49,8 @@ foreign export javascript "version" version :: IO JSString
 doLint :: Either Error Dockerfile -> Format.Result Text.Text DockerfileError
 doLint res =
   case res of
-    Left err -> Format.Result file ( Seq.singleton err ) mempty
-    Right ast -> Format.Result file mempty ( analyze ast )
+    Left err -> Format.Result file ( Format.ParseFailed err )
+    Right ast -> Format.Result file ( Format.Linted ( analyze ast ) )
   where
     file = Text.pack "Dockerfile"
     analyze ast = Seq.unstableSort ( Hadolint.analyze def ast )
