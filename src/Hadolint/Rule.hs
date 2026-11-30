@@ -1,5 +1,6 @@
 module Hadolint.Rule where
 
+import Data.Bifunctor (second)
 import Data.Default
 import Data.String (IsString (..))
 import Data.Text (Text, unpack)
@@ -17,13 +18,18 @@ infixl 0 |>
 (|>) :: a -> (a -> b) -> b
 x |> f = f x
 
+-- | The severity of a rule violation.
+--
+-- The order of the constructors is the order of severity, most severe first.
+-- The derived 'Ord' instance is what the failure threshold compares with, so
+-- a new severity has to be inserted at its rank, not appended.
 data DLSeverity
   = DLErrorC
   | DLWarningC
   | DLInfoC
   | DLStyleC
   | DLIgnoreC
-  deriving (Eq, Ord, Show, Generic)
+  deriving (Eq, Ord, Show, Generic, Enum, Bounded)
 
 instance Yaml.FromYAML DLSeverity where
   parseYAML = withSeverity pure
@@ -38,23 +44,23 @@ withSeverity f v@(Yaml.Scalar _ (Yaml.SStr b)) =
     Left _ -> Yaml.typeMismatch "severity" v
 withSeverity _ v = Yaml.typeMismatch "severity" v
 
-readEitherSeverity :: Text -> Either String DLSeverity
-readEitherSeverity "error" = Right DLErrorC
-readEitherSeverity "warning" = Right DLWarningC
-readEitherSeverity "info" = Right DLInfoC
-readEitherSeverity "style" = Right DLStyleC
-readEitherSeverity "ignore" = Right DLIgnoreC
-readEitherSeverity "none" = Right DLIgnoreC
-readEitherSeverity t = Left ("Invalid severity: " ++ unpack t)
+-- | The one name of each severity. Parsing and printing are both defined in
+-- terms of this function, so they cannot disagree, and a new constructor is
+-- reported here as a missing case.
+severityName :: DLSeverity -> Text
+severityName DLErrorC = "error"
+severityName DLWarningC = "warning"
+severityName DLInfoC = "info"
+severityName DLStyleC = "style"
+severityName DLIgnoreC = "ignore"
 
 readMaybeSeverity :: Text -> Maybe DLSeverity
-readMaybeSeverity "error" = Just DLErrorC
-readMaybeSeverity "warning" = Just DLWarningC
-readMaybeSeverity "info" = Just DLInfoC
-readMaybeSeverity "style" = Just DLStyleC
-readMaybeSeverity "ignore" = Just DLIgnoreC
-readMaybeSeverity "none" = Just DLIgnoreC
-readMaybeSeverity _ = Nothing
+readMaybeSeverity "none" = Just DLIgnoreC -- the only alias
+readMaybeSeverity t = lookup t [(severityName s, s) | s <- [minBound .. maxBound]]
+
+readEitherSeverity :: Text -> Either String DLSeverity
+readEitherSeverity t =
+  maybe (Left ("Invalid severity: " ++ unpack t)) Right (readMaybeSeverity t)
 
 instance Semigroup DLSeverity where _ <> s2 = s2
 
@@ -64,11 +70,7 @@ instance Default DLSeverity where
   def = DLInfoC
 
 instance Pretty DLSeverity where
-  pretty DLErrorC = "error"
-  pretty DLWarningC = "warning"
-  pretty DLInfoC = "info"
-  pretty DLStyleC = "style"
-  pretty DLIgnoreC = "ignore"
+  pretty = pretty . severityName
 
 
 newtype RuleCode = RuleCode {unRuleCode :: Text}
@@ -92,8 +94,16 @@ data CheckFailure = CheckFailure
   }
   deriving (Show, Eq)
 
-instance Ord CheckFailure where
-  a `compare` b = line a `compare` line b
+-- There is deliberately no 'Ord' instance for 'CheckFailure'. Failures are
+-- reported sorted by line, but the line is only a sort key: two different
+-- failures on the same line are not equal, so an instance comparing lines
+-- would make a 'Data.Set.Set' or a 'Data.Map.Map' silently merge them. Use
+-- 'sortFailures' to put failures in report order.
+
+-- | Puts failures in the order they are reported in: by line. The relative
+-- order of failures on the same line is unspecified but deterministic.
+sortFailures :: Failures -> Failures
+sortFailures = Seq.unstableSortBy (\a b -> line a `compare` line b)
 
 
 type Failures = Seq.Seq CheckFailure
@@ -116,18 +126,32 @@ data LabelType
   | SemVer
   | Spdx
   | Url
-  deriving (Eq, Show)
+  deriving (Eq, Show, Enum, Bounded)
+
+-- | The one name of each label type; see 'severityName'.
+labelTypeName :: LabelType -> Text
+labelTypeName Email = "email"
+labelTypeName GitHash = "hash"
+labelTypeName RawText = "text"
+labelTypeName Rfc3339 = "rfc3339"
+labelTypeName SemVer = "semver"
+labelTypeName Spdx = "spdx"
+labelTypeName Url = "url"
 
 readEitherLabelType :: Text -> Either Text LabelType
-readEitherLabelType "email" = Right Email
-readEitherLabelType "hash" = Right GitHash
-readEitherLabelType "text" = Right RawText
-readEitherLabelType "rfc3339" = Right Rfc3339
-readEitherLabelType "semver" = Right SemVer
-readEitherLabelType "spdx" = Right Spdx
-readEitherLabelType "url" = Right Url
-readEitherLabelType "" = Right RawText
-readEitherLabelType t = Left ("invalid label type: " <> t)
+readEitherLabelType "" = Right RawText -- a label without a type is free text
+readEitherLabelType t =
+  maybe (Left ("invalid label type: " <> t)) Right $
+    lookup t [(labelTypeName lt, lt) | lt <- [minBound .. maxBound]]
+
+-- | Reads one @name:type@ entry of a label schema, as given to
+-- @--require-label@ and in @HADOLINT_REQUIRE_LABELS@. Everything up to the
+-- first colon is the label name.
+readEitherLabelSchemaEntry :: Text -> Either String (LabelName, LabelType)
+readEitherLabelSchemaEntry l =
+  case second (readEitherLabelType . Text.drop 1) $ Text.breakOn ":" l of
+    (ln, Right lt) -> Right (ln, lt)
+    (_, Left e) -> Left (unpack e)
 
 instance Yaml.FromYAML LabelType where
   parseYAML = withLabelType pure
@@ -140,13 +164,7 @@ withLabelType f v@(Yaml.Scalar _ (Yaml.SStr b)) =
 withLabelType _ v = Yaml.typeMismatch "labeltype" v
 
 instance Pretty LabelType where
-  pretty RawText = "text"
-  pretty Url = "url"
-  pretty Spdx = "spdx"
-  pretty GitHash = "hash"
-  pretty Rfc3339 = "rfc3339"
-  pretty SemVer = "semver"
-  pretty Email = "email"
+  pretty = pretty . labelTypeName
 
 type LabelSchema = Map.Map LabelName LabelType
 

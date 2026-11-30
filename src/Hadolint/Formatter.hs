@@ -6,6 +6,9 @@ module Hadolint.Formatter
   )
 where
 
+import Data.List.NonEmpty (NonEmpty ((:|)))
+import qualified Data.List.NonEmpty as NonEmpty
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Hadolint.Formatter.Format
 import Language.Docker.Parser (DockerfileError)
@@ -50,19 +53,26 @@ write :: Foldable f =>
   f (Result Text DockerfileError) ->
   IO ()
 write paths formats nocolor filePathInReport allResults =
-  mapM_ writePath ziplist
+  mapM_ writePath (outputTargets paths formats)
   where
-    ziplist = zipWithDef "-" TTY paths formats
     writePath ( p, f ) =
       if p == "-" then hWrite stdout f nocolor filePathInReport allResults
       else withFile p WriteMode (\h -> hWrite h f nocolor filePathInReport allResults)
 
 
-zipWithDef :: FilePath -> OutputFormat -> [FilePath] -> [OutputFormat] -> [(FilePath, OutputFormat)]
-zipWithDef defP defF []     []     = [(defP, defF)]
-zipWithDef defP _    []     [f]    = [(defP, f)]
-zipWithDef _    defF [p]    []     = [(p, defF)]
-zipWithDef _    _    [p]    [f]    = [(p, f)]
-zipWithDef defP defF []     (f:fs) = (defP, f):zipWithDef defP defF [] fs
-zipWithDef defP defF (p:ps) []     = (p, defF):zipWithDef defP defF ps []
-zipWithDef defP defF (p:ps) (f:fs) = (p, f):zipWithDef defP defF ps fs
+-- | Decides which report is written where. The n-th destination gets the n-th
+-- format. If there are more of the one than of the other, the missing
+-- destinations are stdout and the missing formats are 'TTY'. There is always
+-- at least one report: with no destination and no format given, it is the
+-- 'TTY' report on stdout.
+outputTargets :: [FilePath] -> [OutputFormat] -> NonEmpty (FilePath, OutputFormat)
+outputTargets paths formats =
+  fromMaybe (defaultTarget :| []) (NonEmpty.nonEmpty (pair paths formats))
+  where
+    defaultTarget@(defaultPath, defaultFormat) = ("-", TTY)
+
+    -- The four cases do not overlap, so their order does not matter.
+    pair (p : ps) (f : fs) = (p, f) : pair ps fs
+    pair (p : ps) [] = (p, defaultFormat) : pair ps []
+    pair [] (f : fs) = (defaultPath, f) : pair [] fs
+    pair [] [] = []

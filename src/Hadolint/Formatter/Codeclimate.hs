@@ -13,7 +13,7 @@ import qualified Data.ByteString.Char8 as Char8
 import Data.Sequence (Seq)
 import qualified Data.Text as Text
 import GHC.Generics
-import Hadolint.Formatter.Format (Result (..), errorPosition)
+import Hadolint.Formatter.Format (Result (..), errorPosition, reportedFileName)
 import Hadolint.Rule (CheckFailure (..), DLSeverity (..), RuleCode (..))
 import System.IO
 import Text.Megaparsec (TraversableStream)
@@ -90,16 +90,14 @@ errorToIssue err =
     line = unPos (sourceLine pos)
     column = unPos (sourceColumn pos)
 
-checkToIssue :: Text.Text -> Maybe FilePath -> CheckFailure -> Issue
-checkToIssue fileName filePathInReport CheckFailure {..} =
+checkToIssue :: Text.Text -> CheckFailure -> Issue
+checkToIssue reportFileName CheckFailure {..} =
   Issue
     { checkName = unRuleCode code,
       description = message,
       location = LocLine reportFileName line,
       impact = severityText severity
     }
-  where
-    reportFileName = if null filePathInReport then fileName else getFilePath filePathInReport
 
 severityText :: DLSeverity -> Text.Text
 severityText severity =
@@ -121,7 +119,8 @@ issueToFingerprintIssue i =
     }
 
 formatResult :: (VisualStream s, TraversableStream s, ShowErrorComponent e) => Result s e -> Maybe FilePath -> Seq Issue
-formatResult (Result filename errors checks) filePathInReport = (errorToIssue <$> errors) <> (checkToIssue filename filePathInReport <$> checks)
+formatResult result@(Result _ errors checks) filePathInReport =
+  (errorToIssue <$> errors) <> (checkToIssue (reportedFileName filePathInReport result) <$> checks)
 
 formatGitLabResult ::
   (VisualStream s, TraversableStream s, ShowErrorComponent e) =>
@@ -149,10 +148,3 @@ hWriteGitLab ::
 hWriteGitLab handle results filePathInReport = B.hPutStr handle . encode $ flattened
   where
     flattened = Foldl.fold (Foldl.premap formatGitLabResult Foldl.mconcat) results filePathInReport
-
-getFilePath :: Maybe FilePath -> Text.Text
-getFilePath Nothing = ""
-getFilePath (Just filePath) = toText [filePath]
-
-toText :: [FilePath] -> Text.Text
-toText = foldMap Text.pack

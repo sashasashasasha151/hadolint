@@ -45,10 +45,13 @@ missingLabelRule label = veryCustomRule check (emptyState Empty) markFailure
     check _ state _ = state
 
     markFailure :: State Acc -> Failures
-    markFailure (State fails (Acc _ _ _ b)) = Set.foldl' (Seq.|>) fails (Set.map markFail b)
+    -- One failure per line that begins a stage without the label.
+    markFailure (State fails (Acc _ _ _ b)) =
+      Set.foldl' (\fs l -> fs Seq.|> markFail l) fails (Set.map stageLine b)
     markFailure st = failures st
 
-    markFail (StageID _ line) = CheckFailure {..}
+    stageLine (StageID _ l) = l
+    markFail line = CheckFailure {..}
 
 currentStage :: StageID -> Acc -> Acc
 currentStage stageid Empty = Acc stageid Set.empty Set.empty (Set.singleton stageid)

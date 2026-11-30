@@ -10,7 +10,8 @@ import qualified Data.Text as Text
 import Hadolint.Formatter.Format
   ( Result (..),
     errorPosition,
-    errorMessage
+    errorMessage,
+    reportedFileName
   )
 import Hadolint.Rule
   ( CheckFailure (..),
@@ -76,12 +77,12 @@ instance (VisualStream s,
 
 
 formatResult :: Maybe FilePath -> Result s e -> Seq (SonarQubeFormat s e)
-formatResult filePathInReport (Result filename errors checks) = allMessages
+formatResult filePathInReport result@(Result _ errors checks) = allMessages
   where
     allMessages = errorMessages <> checkMessages
     errorMessages = fmap (SonarQubeError filepath) errors
     checkMessages = fmap (SonarQubeCheck filepath) checks
-    filepath = if null filePathInReport then filename else getFilePath filePathInReport
+    filepath = reportedFileName filePathInReport result
 
 hWrite ::
   ( VisualStream s,
@@ -104,10 +105,3 @@ toSeverity DLErrorC = "CRITICAL"
 toSeverity DLWarningC = "MAJOR"
 toSeverity DLInfoC = "MINOR"
 toSeverity _ = "INFO"
-
-getFilePath :: Maybe FilePath -> Text.Text
-getFilePath Nothing = ""
-getFilePath (Just filePath) = toText [ filePath ]
-
-toText :: [FilePath] -> Text.Text
-toText = foldMap Text.pack

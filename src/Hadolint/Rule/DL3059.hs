@@ -5,10 +5,9 @@ import qualified Hadolint.Shell as Shell
 import Language.Docker.Syntax
 
 
-data Acc
-  = Acc { flags :: RunFlags, count :: Int }
-  | Empty
-  deriving (Eq)
+-- | The flags and the number of commands of the `RUN` instruction directly
+-- before the current instruction.
+data PreviousRun = PreviousRun RunFlags Int
 
 -- | This Rule catches multiple consecutive `RUN` instructions.
 -- It ignores the case where multiple commands are chained together (e.g. with
@@ -16,29 +15,26 @@ data Acc
 -- chosen to use multiple `RUN` instructions. Cases where --mount=xxx flags
 -- differ are excluded as well.
 rule :: Rule Shell.ParsedShell
-rule = customRule check (emptyState Empty)
+rule = customRule check (emptyState Nothing)
   where
     code = "DL3059"
     severity = DLInfoC
     message = "Multiple consecutive `RUN` instructions. Consider consolidation."
 
-    check line st (Run (RunArgs ar fl))
-      | state st == Empty =
-          st |> modify (remember fl (foldArguments countCommands ar))
-      | flags (state st) /= fl =
-          st |> modify (remember fl (foldArguments countCommands ar))
-      | foldArguments countCommands ar > 2 || count (state st) > 2 =
-          st |> modify (remember fl (foldArguments countCommands ar))
-      | otherwise = st |> addFail CheckFailure {..}
+    -- The state is the previous instruction if it was a `RUN`, and Nothing
+    -- otherwise. What is known about the previous `RUN` can only be reached
+    -- by matching on it, so it cannot be read when there was none.
+    check line st (Run (RunArgs ar fl)) =
+      case state st of
+        Just (PreviousRun flags count)
+          | flags == fl && commands <= 2 && count <= 2 ->
+              st |> addFail CheckFailure {..}
+        _ -> st |> replaceWith (Just (PreviousRun fl commands))
+      where
+        commands = foldArguments countCommands ar
     check _ st (Comment _) = st
-    check _ st _ = st |> modify reset
+    check _ st _ = st |> replaceWith Nothing
 {-# INLINEABLE rule #-}
-
-remember :: RunFlags -> Int -> Acc -> Acc
-remember fl cn _ = Acc { flags = fl, count = cn }
-
-reset :: Acc -> Acc
-reset _ = Empty
 
 countCommands :: Shell.ParsedShell -> Int
 countCommands script = length $ Shell.presentCommands script

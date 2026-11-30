@@ -2,6 +2,7 @@ module Hadolint.Formatter.Format
   ( OutputFormat (..),
     Result (..),
     Text.Megaparsec.Error.errorBundlePretty,
+    outputFormatName,
     errorMessage,
     errorMessageLine,
     errorPosition,
@@ -9,6 +10,7 @@ module Hadolint.Formatter.Format
     severityText,
     stripNewlines,
     readMaybeOutputFormat,
+    reportedFileName,
     toResult,
   )
 where
@@ -38,19 +40,25 @@ data OutputFormat
   | Sarif
   | SonarQube
   | TTY
-  deriving (Eq, Show)
+  deriving (Eq, Show, Enum, Bounded)
+
+-- | The one name of each output format. Parsing and printing are both defined
+-- in terms of this function, so they cannot disagree, and a new constructor
+-- is reported here as a missing case.
+outputFormatName :: OutputFormat -> Text
+outputFormatName Checkstyle = "checkstyle"
+outputFormatName Codacy = "codacy"
+outputFormatName CodeclimateJson = "codeclimate"
+outputFormatName GitLabCodeclimateJson = "gitlab_codeclimate"
+outputFormatName Gnu = "gnu"
+outputFormatName JUnit = "junit"
+outputFormatName Json = "json"
+outputFormatName Sarif = "sarif"
+outputFormatName SonarQube = "sonarqube"
+outputFormatName TTY = "tty"
 
 instance Pretty OutputFormat where
-  pretty Checkstyle = "checkstyle"
-  pretty Codacy = "codacy"
-  pretty CodeclimateJson = "codeclimate"
-  pretty GitLabCodeclimateJson = "gitlab_codeclimate"
-  pretty Gnu = "gnu"
-  pretty JUnit = "junit"
-  pretty Json = "json"
-  pretty Sarif = "sarif"
-  pretty SonarQube = "sonarqube"
-  pretty TTY = "tty"
+  pretty = pretty . outputFormatName
 
 instance Semigroup OutputFormat where
   _ <> f = f
@@ -75,17 +83,8 @@ instance Default OutputFormat where
   def = TTY
 
 readMaybeOutputFormat :: Text -> Maybe OutputFormat
-readMaybeOutputFormat "checkstyle" = Just Checkstyle
-readMaybeOutputFormat "codacy" = Just Codacy
-readMaybeOutputFormat "codeclimate" = Just CodeclimateJson
-readMaybeOutputFormat "gitlab_codeclimate" = Just GitLabCodeclimateJson
-readMaybeOutputFormat "gnu" = Just Gnu
-readMaybeOutputFormat "junit" = Just JUnit
-readMaybeOutputFormat "json" = Just Json
-readMaybeOutputFormat "sarif" = Just Sarif
-readMaybeOutputFormat "sonarqube" = Just SonarQube
-readMaybeOutputFormat "tty" = Just TTY
-readMaybeOutputFormat _ = Nothing
+readMaybeOutputFormat t =
+  lookup t [(outputFormatName f, f) | f <- [minBound .. maxBound]]
 
 
 data Result s e = Result
@@ -98,16 +97,22 @@ toResult :: Text.Text -> Either (ParseErrorBundle s e) Hadolint.Rule.Failures ->
 toResult file res =
   case res of
     Left err -> Result file (Seq.singleton err) mempty
-    Right c -> Result file mempty (Seq.unstableSort c)
+    Right c -> Result file mempty (Hadolint.Rule.sortFailures c)
+
+-- | The file name to use in a report: the one given with
+-- @--file-path-in-report@ if there is one, otherwise the name of the file
+-- that was linted.
+reportedFileName :: Maybe FilePath -> Result s e -> Text.Text
+reportedFileName filePathInReport result =
+  maybe (fileName result) Text.pack filePathInReport
 
 severityText :: Hadolint.Rule.DLSeverity -> Text.Text
 severityText s =
   case s of
-    Hadolint.Rule.DLErrorC -> "error"
-    Hadolint.Rule.DLWarningC -> "warning"
-    Hadolint.Rule.DLInfoC -> "info"
-    Hadolint.Rule.DLStyleC -> "style"
-    _ -> ""
+    -- A failure with this severity is filtered out before it is reported,
+    -- unless a formatter is called directly; it has no name in a report.
+    Hadolint.Rule.DLIgnoreC -> ""
+    _ -> Hadolint.Rule.severityName s
 
 stripNewlines :: String -> String
 stripNewlines =

@@ -35,12 +35,14 @@ rule = veryCustomRule check (emptyState Empty) markFailures
     check _ st _ = st
 
     markFailures :: State Acc -> Failures
+    -- One failure per COPY instruction, however many of the archives it
+    -- copied were extracted.
     markFailures (State fails (Acc _ e)) =
-      Set.foldl' (Seq.|>) fails (Set.map makeFail e)
+      Set.foldl' (\fs l -> fs Seq.|> makeFail l) fails (Set.map fst e)
     markFailures st = failures st
 
-    makeFail :: (Linenumber, Text.Text) -> CheckFailure
-    makeFail (line, _) = CheckFailure {..}
+    makeFail :: Linenumber -> CheckFailure
+    makeFail line = CheckFailure {..}
 {-# INLINEABLE rule #-}
 
 extractsThisArchive :: (Linenumber, Text.Text) -> Shell.Command -> Bool

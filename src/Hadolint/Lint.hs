@@ -25,13 +25,17 @@ type TrustedRegistry = Text
 
 -- | Performs the process of parsing the dockerfile and analyzing it with all
 -- the applicable rules, depending on the list of ignored rules.
+--
+-- There is one result per file, in the order of the files. The files stay in
+-- a 'NonEmpty.NonEmpty' from the argument to the result, so no step has to
+-- assume that a list it gets back is not empty.
 lintIO ::
   Configuration ->
   NonEmpty.NonEmpty FilePath ->
   IO (NonEmpty.NonEmpty (Format.Result Text DockerfileError))
 lintIO config dFiles = do
-  parsedFiles <- mapM parseFile (NonEmpty.toList dFiles)
-  return $ NonEmpty.fromList (lint config parsedFiles)
+  parsedFiles <- mapM parseFile dFiles
+  return $ lintEach config parsedFiles
   where
     parseFile :: String -> IO (Text, Either Error Dockerfile)
     parseFile "-" = do
@@ -45,16 +49,23 @@ lint ::
   Configuration ->
   [(Text, Either Error Dockerfile)] ->
   [Format.Result Text DockerfileError]
-lint config parsedFiles = gather results `Parallel.using` parallelRun
+lint = lintEach
+
+-- | Analyzes every parsed file, in parallel. The result has the shape of the
+-- argument: one result per file, in the same position.
+lintEach ::
+  Traversable t =>
+  Configuration ->
+  t (Text, Either Error Dockerfile) ->
+  t (Format.Result Text DockerfileError)
+lintEach config parsedFiles = gather results `Parallel.using` parallelRun
   where
     gather = fmap (uncurry Format.toResult)
     results =
-      [ ( name,
-          fmap (analyze config) parseResult
-        )
-        | (name, parseResult) <- parsedFiles
-      ]
-    parallelRun = Parallel.parList Parallel.rseq
+      fmap
+        (\(name, parseResult) -> (name, fmap (analyze config) parseResult))
+        parsedFiles
+    parallelRun = Parallel.parTraversable Parallel.rseq
 
 analyze :: Configuration -> Dockerfile -> Failures
 analyze config dockerfile = fixer process
