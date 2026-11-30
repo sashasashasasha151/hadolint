@@ -61,7 +61,7 @@ rememberStage line stage@BaseImage {image = Image _ als} (Acc _ stages o) =
   Acc stage (Map.insert als line stages) o
 
 rememberLine :: Linenumber -> Acc -> Acc
-rememberLine line Empty = Acc scratch mempty (Map.singleton line scratch)
+rememberLine line Empty = Acc Utils.placeholderBaseImage mempty (Map.singleton line Utils.placeholderBaseImage)
 rememberLine line (Acc from stages o) = Acc from stages (Map.insert line from o)
 
 yarnInstall :: Shell.Command -> Bool
@@ -77,16 +77,3 @@ isCleanBeforeInstall args =
        ) of
     (Just cleanIdx, Just installIdx) -> cleanIdx < installIdx
     _ -> False
-
--- | This is needed as placeholder when no FROM statement has yet been
--- encountered.
-scratch :: BaseImage
-scratch =
-  ( BaseImage
-      { image = "scratch",
-        tag = Nothing,
-        digest = Nothing,
-        alias = Nothing,
-        platform = Nothing
-      }
-  )

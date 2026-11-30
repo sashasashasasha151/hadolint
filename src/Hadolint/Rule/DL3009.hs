@@ -60,10 +60,10 @@ rememberStage line from@BaseImage {image = Image _ als} Empty = Acc from True (M
 
 rememberLine :: Linenumber -> Acc -> Acc
 rememberLine line (Acc from clean stages o) = Acc from clean stages (Map.insert line from o)
-rememberLine line Empty = Acc emptyImage True mempty (Map.singleton line emptyImage)
+rememberLine line Empty = Acc Utils.placeholderBaseImage True mempty (Map.singleton line Utils.placeholderBaseImage)
 
 rememberDockerClean :: Acc -> Acc
-rememberDockerClean Empty = Acc emptyImage False mempty mempty
+rememberDockerClean Empty = Acc Utils.placeholderBaseImage False mempty mempty
 rememberDockerClean (Acc from _ stages forget) = Acc from False stages forget
 
 forgotToCleanup :: Shell.ParsedShell -> Bool
@@ -100,8 +100,3 @@ disabledDockerClean args
             ["\'Binary::apt::APT::Keep-Downloaded-Packages \"true\";\'"]
         )
         (Shell.presentCommands args)
-
--- | Even though dockerfiles without a FROM are not valid, we still want to provide some feedback for this rule
--- so we pretend there is a base image at the start of the file if there is none
-emptyImage :: BaseImage
-emptyImage = (BaseImage {image = "scratch", tag = Nothing, digest = Nothing, alias = Nothing, platform = Nothing})

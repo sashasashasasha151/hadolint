@@ -58,11 +58,14 @@ write paths formats nocolor filePathInReport allResults =
       else withFile p WriteMode (\h -> hWrite h f nocolor filePathInReport allResults)
 
 
+-- | Pairs output paths with output formats, position by position. When one
+-- list is shorter, its missing entries are filled with the default; when both
+-- are empty there is still one (default) output.
 zipWithDef :: FilePath -> OutputFormat -> [FilePath] -> [OutputFormat] -> [(FilePath, OutputFormat)]
-zipWithDef defP defF []     []     = [(defP, defF)]
-zipWithDef defP _    []     [f]    = [(defP, f)]
-zipWithDef _    defF [p]    []     = [(p, defF)]
-zipWithDef _    _    [p]    [f]    = [(p, f)]
-zipWithDef defP defF []     (f:fs) = (defP, f):zipWithDef defP defF [] fs
-zipWithDef defP defF (p:ps) []     = (p, defF):zipWithDef defP defF ps []
-zipWithDef defP defF (p:ps) (f:fs) = (p, f):zipWithDef defP defF ps fs
+zipWithDef defP defF [] [] = [(defP, defF)]
+zipWithDef defP defF paths formats = go paths formats
+  where
+    go [] [] = []
+    go [] (f:fs) = (defP, f) : go [] fs
+    go (p:ps) [] = (p, defF) : go ps []
+    go (p:ps) (f:fs) = (p, f) : go ps fs

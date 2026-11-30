@@ -11,15 +11,35 @@ import Language.Docker.Syntax
 import qualified ShellCheck.Interface
 
 
+-- | The shell options of the current stage are not stored separately: they are
+-- the entry of 'stageOpts' at 'stageIdx' (see 'currentOpts'). That entry exists
+-- from the moment the stage is created.
 data Acc
   = Acc
-      { opts :: Shell.ShellOpts,
-        defaultOpts :: Shell.ShellOpts,
+      { defaultOpts :: Shell.ShellOpts,
         stageIdx :: Int,
         stageOpts :: Map.Map Int Shell.ShellOpts,
         stages :: Map.Map Int Text.Text
       }
   | Empty
+
+-- | The shell options in effect in the current stage.
+currentOpts :: Acc -> Shell.ShellOpts
+currentOpts Empty = Shell.defaultShellOpts
+currentOpts Acc {defaultOpts, stageIdx, stageOpts} =
+  Map.findWithDefault defaultOpts stageIdx stageOpts
+
+-- | Replaces the shell options of the current stage.
+setCurrentOpts :: Shell.ShellOpts -> Acc -> Acc
+setCurrentOpts newOpts acc@Acc {stageIdx, stageOpts} =
+  acc {stageOpts = Map.insert stageIdx newOpts stageOpts}
+setCurrentOpts newOpts Empty =
+  Acc
+    { defaultOpts = Shell.defaultShellOpts,
+      stageIdx = 0,
+      stageOpts = Map.singleton 0 newOpts,
+      stages = Map.empty
+    }
 
 
 rule :: Rule Shell.ParsedShell
@@ -42,8 +62,7 @@ scrule = customRule check (emptyState Empty)
     check _ st (Run (RunArgs (ArgumentsList _) _)) = st
     check _ st _ = st
 
-    getFailures line args Empty = foldArguments (runShellCheck line Shell.defaultShellOpts) args
-    getFailures line args s = foldArguments (runShellCheck line (opts s)) args
+    getFailures line args s = foldArguments (runShellCheck line (currentOpts s)) args
 
     runShellCheck line options script =
       Set.fromList
@@ -55,8 +74,7 @@ scrule = customRule check (emptyState Empty)
 newStage :: BaseImage -> Acc -> Acc
 newStage BaseImage {..} Empty =
   Acc
-    { opts = Shell.defaultShellOpts,
-      defaultOpts = Shell.defaultShellOpts,
+    { defaultOpts = Shell.defaultShellOpts,
       stageIdx = 0,
       stageOpts = Map.singleton 0 Shell.defaultShellOpts,
       stages = fromAlias alias
@@ -68,8 +86,7 @@ newStage BaseImage {..} Acc {..} =
   if Map.null (Map.filter (== imageName image) stages)
   then
     Acc
-      { opts = defaultOpts,
-        defaultOpts,
+      { defaultOpts,
         stageIdx = stageIdx + 1,
         stageOpts = Map.insert (stageIdx + 1) defaultOpts stageOpts,
         stages = fromAlias (stageIdx + 1) alias
@@ -79,8 +96,7 @@ newStage BaseImage {..} Acc {..} =
       theOpts = toOpts ( Map.lookup idx stageOpts )
    in
       Acc
-        { opts = theOpts,
-          defaultOpts,
+        { defaultOpts,
           stageIdx = stageIdx + 1,
           stageOpts = Map.insert (stageIdx + 1) theOpts stageOpts,
           stages = fromAlias (stageIdx + 1) alias
@@ -99,95 +115,41 @@ newStage BaseImage {..} Acc {..} =
     toOpts (Just o) = o
 
 addVars :: [Text.Text] -> Acc -> Acc
-addVars vars Empty = do
-  let opts =
-        Shell.ShellOpts
-          { shellName = Shell.shellName Shell.defaultShellOpts,
-            envVars = Shell.envVars Shell.defaultShellOpts <> Set.fromList vars
-          }
-   in
-    Acc
-      {
-        opts,
-        defaultOpts = Shell.defaultShellOpts,
-        stageIdx = 0,
-        stageOpts = Map.singleton 0 opts,
-        stages = Map.empty
+addVars vars acc =
+  setCurrentOpts
+    Shell.ShellOpts
+      { shellName = Shell.shellName current,
+        envVars = Shell.envVars current <> Set.fromList vars
       }
-addVars vars Acc {..} = do
-  let newOpts =
-        Shell.ShellOpts
-          { shellName = Shell.shellName opts,
-            envVars = Shell.envVars opts <> Set.fromList vars
-          }
-   in
-    Acc
-      { opts = newOpts,
-        defaultOpts,
-        stageIdx,
-        stageOpts = Map.update (\_ -> Just newOpts) stageIdx stageOpts,
-        stages
-      }
+    acc
+  where
+    current = currentOpts acc
 
 setShell :: Text.Text -> Acc -> Acc
-setShell sh Empty = do
-  let opts =
-        Shell.ShellOpts
-          { shellName = sh,
-            envVars = Shell.envVars Shell.defaultShellOpts
-          }
-   in
-    Acc
-      { opts,
-        defaultOpts = Shell.defaultShellOpts,
-        stageIdx = 0,
-        stageOpts = Map.singleton 0 opts,
-        stages = Map.empty
+setShell sh acc =
+  setCurrentOpts
+    Shell.ShellOpts
+      { shellName = sh,
+        envVars = Shell.envVars (currentOpts acc)
       }
-setShell sh Acc {..} = do
-  let newOpts =
-        Shell.ShellOpts
-          { shellName = sh,
-            envVars = Shell.envVars opts
-          }
-   in
-    Acc
-      { opts = newOpts,
-        defaultOpts,
-        stageIdx,
-        stageOpts = Map.update (\_ -> Just newOpts) stageIdx stageOpts,
-        stages
-      }
+    acc
 
+-- | A shell pragma also changes the options that later stages start from when
+-- it appears before the first `FROM`.
 shellPragma :: Text.Text -> Acc -> Acc
-shellPragma sh Empty = do
+shellPragma sh Empty =
   let newOpts =
         Shell.ShellOpts
           { shellName = sh,
             envVars = Shell.envVars Shell.defaultShellOpts
           }
-   in
-    Acc
-      { opts = newOpts,
-        defaultOpts = newOpts,
-        stageIdx = 0,
-        stageOpts = Map.singleton 0 newOpts,
-        stages = Map.empty
-      }
-shellPragma sh Acc {..} = do
-  let newOpts =
-        Shell.ShellOpts
-          { shellName = sh,
-            envVars = Shell.envVars opts
-          }
-   in
-    Acc
-      { opts = newOpts,
-        defaultOpts,
-        stageIdx,
-        stageOpts = Map.update (\_ -> Just newOpts) stageIdx stageOpts,
-        stages
-      }
+   in Acc
+        { defaultOpts = newOpts,
+          stageIdx = 0,
+          stageOpts = Map.singleton 0 newOpts,
+          stages = Map.empty
+        }
+shellPragma sh acc = setShell sh acc
 
 -- | Converts ShellCheck errors into our own errors type
 toFailure :: Linenumber ->
@@ -213,4 +175,4 @@ getDLSeverity s =
     ShellCheck.Interface.WarningC -> DLWarningC
     ShellCheck.Interface.InfoC -> DLInfoC
     ShellCheck.Interface.StyleC -> DLStyleC
-    _ -> DLErrorC
+    ShellCheck.Interface.ErrorC -> DLErrorC

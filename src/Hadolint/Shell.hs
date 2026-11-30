@@ -1,4 +1,49 @@
-module Hadolint.Shell where
+module Hadolint.Shell
+  ( CmdPart (..),
+    Command (..),
+    -- | The constructor is deliberately not exported: the three fields of a
+    -- 'ParsedShell' are one fact (the commands of the parse of the original
+    -- text), so 'parseShell' is the only way to build one.
+    ParsedShell (original, parsed, presentCommands),
+    ShellOpts (..),
+    defaultShellOpts,
+    addVars,
+    setShell,
+    shellcheck,
+    nonPosixShells,
+    shellBasename,
+    hasUnsupportedShebang,
+    parseShell,
+    findCommandsInResult,
+    extractTokensWith,
+    findPipes,
+    hasPipes,
+    allCommands,
+    noCommands,
+    anyCommands,
+    findCommandIndex,
+    findCommandNames,
+    cmdHasArgs,
+    cmdsHaveArgs,
+    cmdHasAllArgs,
+    cmdsHaveAllArgs,
+    isRecursiveRemoval,
+    cmdHasPrefixArg,
+    extractAllArgs,
+    simplify,
+    getArgs,
+    getAllFlags,
+    getArgsNoFlags,
+    hasFlag,
+    countFlag,
+    hasAnyFlag,
+    hasArg,
+    dropFlagArg,
+    getFlagArg,
+    usingProgram,
+    isPipInstall,
+  )
+where
 
 import Control.Monad.Writer (Writer, execWriter, tell)
 import Data.Functor.Identity (runIdentity)
@@ -84,11 +129,12 @@ setShell :: Text.Text -> ShellOpts -> ShellOpts
 setShell s (ShellOpts _ v) = ShellOpts s v
 
 shellcheck :: ShellOpts -> ParsedShell -> [PositionedComment]
-shellcheck (ShellOpts sh env) (ParsedShell txt _ _) =
+shellcheck (ShellOpts sh env) shell =
   if any (`Text.isInfixOf` sh) nonPosixShells || hasUnsupportedShebang txt
     then [] -- Do no run for non-posix shells i.e. powershell, cmd.exe
     else runShellCheck
   where
+    txt = original shell
     runShellCheck = crComments $ runIdentity $ checkScript si spec
     si = mockedSystemInterface [("", "")]
     spec =
@@ -119,7 +165,7 @@ nonPosixShells = ["pwsh", "powershell", "cmd"]
 -- for the "-o pipefail" check) work regardless of which absolute path a
 -- shell happens to be installed under.
 shellBasename :: Text.Text -> Text.Text
-shellBasename = last . Text.splitOn "/"
+shellBasename = Text.takeWhileEnd (/= '/')
 
 hasUnsupportedShebang :: Text.Text -> Bool
 hasUnsupportedShebang script =
@@ -175,7 +221,7 @@ extractTokensWith extractor ast =
         Just t -> tell [t]
 
 findPipes :: ParsedShell -> [Token]
-findPipes (ParsedShell _ ast _) = extractTokensWith pipesExtractor ast
+findPipes shell = extractTokensWith pipesExtractor (parsed shell)
   where
     pipesExtractor pipe@T_Pipe {} = Just pipe
     pipesExtractor _ = Nothing
@@ -269,7 +315,7 @@ getAllFlags = concatMap flag
     flag (CmdPart arg pId)
       | arg == "--" || arg == "-" = []
       | "--" `Text.isPrefixOf` arg = [CmdPart (Text.drop 2 . Text.takeWhile (/= '=') $ arg) pId]
-      | "-" `Text.isPrefixOf` arg = map (`CmdPart` pId) (Text.chunksOf 1 (Text.tail arg))
+      | Just rest <- Text.stripPrefix "-" arg = map (`CmdPart` pId) (Text.chunksOf 1 rest)
       | otherwise = []
 
 getArgsNoFlags :: Command -> [Text.Text]
@@ -294,7 +340,7 @@ dropFlagArg flagsToDrop Command {name, arguments, flags} = Command name filtered
   where
     idsToDrop =
       Set.fromList
-        [getValueId fId arguments | CmdPart f fId <- flags, f `elem` flagsToDrop, not (hasInlineValue fId)]
+        [valueId | CmdPart f fId <- flags, f `elem` flagsToDrop, not (hasInlineValue fId), Just valueId <- [getValueId fId arguments]]
     hasInlineValue fId = or ["=" `Text.isInfixOf` a | CmdPart a aId <- arguments, aId == fId]
     filteredArgs = [arg | arg@(CmdPart _ aId) <- arguments, not (aId `Set.member` idsToDrop)]
 
@@ -304,11 +350,15 @@ dropFlagArg flagsToDrop Command {name, arguments, flags} = Command name filtered
 getFlagArg :: Text.Text -> Command -> [Text.Text]
 getFlagArg flag Command {arguments, flags} = extractArgs
   where
-    idsToGet = Set.fromList [getValueId fId arguments | CmdPart f fId <- flags, f == flag]
+    idsToGet = Set.fromList [valueId | CmdPart f fId <- flags, f == flag, Just valueId <- [getValueId fId arguments]]
     extractArgs = [arg | (CmdPart arg aId) <- arguments, aId `Set.member` idsToGet]
 
-getValueId :: Int -> [CmdPart] -> Int
-getValueId fId flags = foldl min (maxBound :: Int) $ filter (> fId) $ map partId flags
+-- | The id of the argument that follows the flag with id @fId@, if any.
+getValueId :: Int -> [CmdPart] -> Maybe Int
+getValueId fId parts =
+  case filter (> fId) (map partId parts) of
+    [] -> Nothing
+    ids -> Just (minimum ids)
 
 -- | Check if a command contains a program call in the Run instruction
 usingProgram :: Text.Text -> ParsedShell -> Bool
