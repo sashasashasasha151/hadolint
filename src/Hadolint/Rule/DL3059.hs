@@ -22,14 +22,15 @@ rule = customRule check (emptyState Empty)
     severity = DLInfoC
     message = "Multiple consecutive `RUN` instructions. Consider consolidation."
 
+    -- The previous RUN is read by matching on the state, so its flags and
+    -- command count can only be looked at when there is a previous RUN.
     check line st (Run (RunArgs ar fl))
-      | state st == Empty =
+      | Acc {flags, count} <- state st,
+        flags == fl,
+        not (foldArguments countCommands ar > 2 || count > 2) =
+          st |> addFail CheckFailure {..}
+      | otherwise =
           st |> modify (remember fl (foldArguments countCommands ar))
-      | flags (state st) /= fl =
-          st |> modify (remember fl (foldArguments countCommands ar))
-      | foldArguments countCommands ar > 2 || count (state st) > 2 =
-          st |> modify (remember fl (foldArguments countCommands ar))
-      | otherwise = st |> addFail CheckFailure {..}
     check _ st (Comment _) = st
     check _ st _ = st |> modify reset
 {-# INLINEABLE rule #-}

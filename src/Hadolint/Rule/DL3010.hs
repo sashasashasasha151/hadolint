@@ -10,34 +10,34 @@ import Hadolint.Rule
 import Hadolint.Shell qualified as Shell
 import Language.Docker.Syntax
 
-data Acc
-  = Acc
-      { archives :: Set.Set (Linenumber, Text.Text),
-        extracted :: Set.Set (Linenumber, Text.Text)
-      }
-  | Empty
+data Acc = Acc
+  { archives :: Set.Set (Linenumber, Text.Text),
+    extracted :: Set.Set (Linenumber, Text.Text)
+  }
+
+-- | No archives copied, none extracted. There is no separate "empty"
+-- constructor, so every helper below has a single definition.
+initialAcc :: Acc
+initialAcc = Acc Set.empty Set.empty
 
 rule :: Rule Shell.ParsedShell
-rule = veryCustomRule check (emptyState Empty) markFailures
+rule = veryCustomRule check (emptyState initialAcc) markFailures
   where
     code = "DL3010"
     severity = DLInfoC
     message = "Use `ADD` for extracting archives into an image"
 
-    check _ _ (From _) = emptyState Empty
+    check _ _ (From _) = emptyState initialAcc
     check line st (Copy (CopyArgs srcs tgt) (CopyFlags _ _ _ _ NoSource _)) =
       st |> modify (rememberArchives line srcs tgt)
-    check _ st (Run (RunArgs args _))
-      | Acc archives _ <- state st,
-        ex <- foldArguments (getExtractedArchives archives) args =
-          st |> modify (markExtracted ex)
-      | otherwise = st
+    check _ st (Run (RunArgs args _)) =
+      let ex = foldArguments (getExtractedArchives (archives (state st))) args
+       in st |> modify (markExtracted ex)
     check _ st _ = st
 
     markFailures :: State Acc -> Failures
     markFailures (State fails (Acc _ e)) =
       Set.foldl' (Seq.|>) fails (Set.map makeFail e)
-    markFailures st = failures st
 
     makeFail :: (Linenumber, Text.Text) -> CheckFailure
     makeFail (line, _) = CheckFailure {..}
@@ -83,7 +83,6 @@ isUnzipCommand (Shell.Command name _ _) =
            ]
 
 markExtracted :: Set.Set (Linenumber, Text.Text) -> Acc -> Acc
-markExtracted _ Empty = Empty
 markExtracted exarcv Acc {archives, extracted} =
   Acc {archives, extracted = Set.union exarcv extracted}
 
@@ -93,24 +92,6 @@ rememberArchives ::
   TargetPath ->
   Acc ->
   Acc
-rememberArchives line paths target Empty =
-  if isArchive $ unTargetPath target
-    then
-      Acc
-        { archives = Set.singleton (line, basename $ unTargetPath target),
-          extracted = Set.empty
-        }
-    else
-      Acc
-        { archives =
-            paths
-              & toList
-              & map (basename . unSourcePath)
-              & Set.fromList
-              & Set.filter isArchive
-              & Set.map (line,),
-          extracted = Set.empty
-        }
 rememberArchives line paths target Acc {archives, extracted} =
   if isArchive $ unTargetPath target
     then

@@ -6,6 +6,7 @@ module Hadolint.Formatter
   )
 where
 
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Hadolint.Formatter.Format
 import Language.Docker.Parser (DockerfileError)
@@ -50,19 +51,24 @@ write :: Foldable f =>
   f (Result Text DockerfileError) ->
   IO ()
 write paths formats nocolor filePathInReport allResults =
-  mapM_ writePath ziplist
+  mapM_ writePath (outputTargets "-" TTY paths formats)
   where
-    ziplist = zipWithDef "-" TTY paths formats
     writePath ( p, f ) =
       if p == "-" then hWrite stdout f nocolor filePathInReport allResults
       else withFile p WriteMode (\h -> hWrite h f nocolor filePathInReport allResults)
 
 
-zipWithDef :: FilePath -> OutputFormat -> [FilePath] -> [OutputFormat] -> [(FilePath, OutputFormat)]
-zipWithDef defP defF []     []     = [(defP, defF)]
-zipWithDef defP _    []     [f]    = [(defP, f)]
-zipWithDef _    defF [p]    []     = [(p, defF)]
-zipWithDef _    _    [p]    [f]    = [(p, f)]
-zipWithDef defP defF []     (f:fs) = (defP, f):zipWithDef defP defF [] fs
-zipWithDef defP defF (p:ps) []     = (p, defF):zipWithDef defP defF ps []
-zipWithDef defP defF (p:ps) (f:fs) = (p, f):zipWithDef defP defF ps fs
+-- | Pairs every output destination with a format. The shorter list is padded
+-- with the given default, and when neither a destination nor a format was
+-- asked for there is still the one default report, so the result is never
+-- empty.
+outputTargets ::
+  FilePath -> OutputFormat -> [FilePath] -> [OutputFormat] -> NonEmpty (FilePath, OutputFormat)
+outputTargets defP defF paths formats =
+  case padded paths formats of
+    [] -> (defP, defF) :| []
+    t : ts -> t :| ts
+  where
+    padded (p : ps) (f : fs) = (p, f) : padded ps fs
+    padded ps [] = map (,defF) ps
+    padded [] fs = map (defP,) fs

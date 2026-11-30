@@ -119,7 +119,7 @@ nonPosixShells = ["pwsh", "powershell", "cmd"]
 -- for the "-o pipefail" check) work regardless of which absolute path a
 -- shell happens to be installed under.
 shellBasename :: Text.Text -> Text.Text
-shellBasename = last . Text.splitOn "/"
+shellBasename = Text.takeWhileEnd (/= '/')
 
 hasUnsupportedShebang :: Text.Text -> Bool
 hasUnsupportedShebang script =
@@ -266,10 +266,12 @@ getArgs cmd = map arg (arguments cmd)
 getAllFlags :: [CmdPart] -> [CmdPart]
 getAllFlags = concatMap flag
   where
+    -- Recognising the dashes and removing them is one step ('stripPrefix'),
+    -- so what is left over is the flag name by construction.
     flag (CmdPart arg pId)
       | arg == "--" || arg == "-" = []
-      | "--" `Text.isPrefixOf` arg = [CmdPart (Text.drop 2 . Text.takeWhile (/= '=') $ arg) pId]
-      | "-" `Text.isPrefixOf` arg = map (`CmdPart` pId) (Text.chunksOf 1 (Text.tail arg))
+      | Just long <- Text.stripPrefix "--" arg = [CmdPart (Text.takeWhile (/= '=') long) pId]
+      | Just short <- Text.stripPrefix "-" arg = map (`CmdPart` pId) (Text.chunksOf 1 short)
       | otherwise = []
 
 getArgsNoFlags :: Command -> [Text.Text]
@@ -294,7 +296,7 @@ dropFlagArg flagsToDrop Command {name, arguments, flags} = Command name filtered
   where
     idsToDrop =
       Set.fromList
-        [getValueId fId arguments | CmdPart f fId <- flags, f `elem` flagsToDrop, not (hasInlineValue fId)]
+        [vId | CmdPart f fId <- flags, f `elem` flagsToDrop, not (hasInlineValue fId), Just vId <- [getValueId fId arguments]]
     hasInlineValue fId = or ["=" `Text.isInfixOf` a | CmdPart a aId <- arguments, aId == fId]
     filteredArgs = [arg | arg@(CmdPart _ aId) <- arguments, not (aId `Set.member` idsToDrop)]
 
@@ -304,11 +306,13 @@ dropFlagArg flagsToDrop Command {name, arguments, flags} = Command name filtered
 getFlagArg :: Text.Text -> Command -> [Text.Text]
 getFlagArg flag Command {arguments, flags} = extractArgs
   where
-    idsToGet = Set.fromList [getValueId fId arguments | CmdPart f fId <- flags, f == flag]
+    idsToGet = Set.fromList [vId | CmdPart f fId <- flags, f == flag, Just vId <- [getValueId fId arguments]]
     extractArgs = [arg | (CmdPart arg aId) <- arguments, aId `Set.member` idsToGet]
 
-getValueId :: Int -> [CmdPart] -> Int
-getValueId fId flags = foldl min (maxBound :: Int) $ filter (> fId) $ map partId flags
+-- | The id of the argument that follows the flag with the given id, which is
+-- where the value of the flag is, if anything follows the flag at all.
+getValueId :: Int -> [CmdPart] -> Maybe Int
+getValueId fId parts = Set.lookupMin . Set.fromList $ filter (> fId) $ map partId parts
 
 -- | Check if a command contains a program call in the Run instruction
 usingProgram :: Text.Text -> ParsedShell -> Bool
