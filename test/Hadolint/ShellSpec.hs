@@ -10,45 +10,45 @@ spec =
   --
     it "getFlagArgs" $ do
       let cmd = Command "useradd"
-                        [ CmdPart "12345" 2,
-                          CmdPart "67890" 4,
-                          CmdPart "luser" 5 ]
-                        [ CmdPart "u" 1,
-                          CmdPart "u" 3 ]
+                        [ CmdPart "12345" (PartId 2),
+                          CmdPart "67890" (PartId 4),
+                          CmdPart "luser" (PartId 5) ]
+                        [ CmdPart "u" (PartId 1),
+                          CmdPart "u" (PartId 3) ]
        in getFlagArg "u" cmd `shouldBe` [ "12345",
                                           "67890" ]
       let cmd = Command "useradd"
-                        [ CmdPart "12345" 2,
-                          CmdPart "luser" 3 ]
-                        [ CmdPart "u" 1 ]
+                        [ CmdPart "12345" (PartId 2),
+                          CmdPart "luser" (PartId 3) ]
+                        [ CmdPart "u" (PartId 1) ]
        in getFlagArg "u" cmd `shouldBe` [ "12345" ]
 
       let cmd = Command "useradd"
-                        [ CmdPart "12345" 2,
-                          CmdPart "luser" 3 ]
-                        [ CmdPart "u" 1 ]
+                        [ CmdPart "12345" (PartId 2),
+                          CmdPart "luser" (PartId 3) ]
+                        [ CmdPart "u" (PartId 1) ]
        in getFlagArg "f" cmd `shouldBe` []
   --
     it "hasFlag" $ do
       let cmd = Command "useradd"
-                        [ CmdPart "luser" 1 ]
-                        [ CmdPart "l" 0 ]
+                        [ CmdPart "luser" (PartId 1) ]
+                        [ CmdPart "l" (PartId 0) ]
        in hasFlag "l" cmd `shouldBe` True
       let cmd = Command "useradd"
-                        [ CmdPart "luser" 1 ]
-                        [ CmdPart "l" 0 ]
+                        [ CmdPart "luser" (PartId 1) ]
+                        [ CmdPart "l" (PartId 0) ]
        in hasFlag "f" cmd `shouldBe` False
   --
     it "dropFlagArg" $ do
       let cmd = Command "npm"
-                        [ CmdPart "verbose" 2,
-                          CmdPart "install" 3,
-                          CmdPart "bla@1.0.0" 4]
-                        [ CmdPart "loglevel" 1]
+                        [ CmdPart "verbose" (PartId 2),
+                          CmdPart "install" (PartId 3),
+                          CmdPart "bla@1.0.0" (PartId 4)]
+                        [ CmdPart "loglevel" (PartId 1)]
       let res = Command "npm"
-                        [ CmdPart "install" 3,
-                          CmdPart "bla@1.0.0" 4]
-                        [ CmdPart "loglevel" 1]
+                        [ CmdPart "install" (PartId 3),
+                          CmdPart "bla@1.0.0" (PartId 4)]
+                        [ CmdPart "loglevel" (PartId 1)]
        in do
         dropFlagArg ["loglevel"] cmd `shouldBe` res
   --

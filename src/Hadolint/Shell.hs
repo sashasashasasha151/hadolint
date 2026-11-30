@@ -35,9 +35,14 @@ import ShellCheck.Checker (checkScript)
 import ShellCheck.Interface
 import ShellCheck.Parser qualified
 
+-- | Identifies a word of a parsed shell command. It is the ShellCheck token id
+-- of the word, so ids of words of the same command are ordered by position.
+newtype PartId = PartId Int
+  deriving (Eq, Ord, Show)
+
 data CmdPart = CmdPart
   { arg :: Text,
-    partId :: Int
+    partId :: PartId
   }
   deriving (Eq, Show)
 
@@ -234,7 +239,7 @@ extractAllArgs (T_SimpleCommand _ _ (_ : allArgs)) = map mkPart allArgs
       CmdPart
         (Text.concat . fmap Text.pack $ simplify token)
         (mkId (ShellCheck.AST.getId token))
-    mkId (Id i) = i
+    mkId (Id i) = PartId i
 extractAllArgs _ = []
 
 -- Modified version of ShellCheck.ASTLib.oversimplify
@@ -307,8 +312,8 @@ getFlagArg flag Command {arguments, flags} = extractArgs
     idsToGet = Set.fromList [getValueId fId arguments | CmdPart f fId <- flags, f == flag]
     extractArgs = [arg | (CmdPart arg aId) <- arguments, aId `Set.member` idsToGet]
 
-getValueId :: Int -> [CmdPart] -> Int
-getValueId fId flags = foldl min (maxBound :: Int) $ filter (> fId) $ map partId flags
+getValueId :: PartId -> [CmdPart] -> PartId
+getValueId fId flags = foldl min (PartId maxBound) $ filter (> fId) $ map partId flags
 
 -- | Check if a command contains a program call in the Run instruction
 usingProgram :: Text.Text -> ParsedShell -> Bool
