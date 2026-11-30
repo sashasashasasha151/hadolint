@@ -5,7 +5,7 @@ import Language.Docker.Syntax
 
 
 rule :: Rule args
-rule = customRule check (emptyState False)
+rule = customRule check False
   where
     code = "DL3061"
     severity = DLErrorC

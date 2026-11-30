@@ -8,7 +8,7 @@ import Hadolint.Rule
 import Language.Docker.Syntax
 
 rule :: Set.Set Registry -> Rule args
-rule allowed = customRule check (emptyState Set.empty)
+rule allowed = customRule check Set.empty
   where
     code = "DL3026"
     severity = DLErrorC

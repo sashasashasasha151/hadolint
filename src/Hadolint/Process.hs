@@ -112,12 +112,14 @@ run config dockerfile = Seq.filter shouldKeep failed
         Just set -> set
         _ -> Set.empty
 
+    -- The ignores of the stage the line is in: the entry with the largest key
+    -- before the line (every FROM line has an entry, see
+    -- 'Hadolint.Pragma.stageIgnored').
     stageIgnores :: Int -> Set.Set RuleCode
-    stageIgnores line = do
-      let ls = 0:[x | x <- SMap.keys stageIgnored, x < line]
-      case SMap.lookup (last ls) stageIgnored of
-        Just set -> set
-        _ -> Set.empty
+    stageIgnores line =
+      case SMap.lookupLT line stageIgnored of
+        Just (_, set) -> set
+        Nothing -> Set.empty
 
     globalIgnores :: Set.Set RuleCode
     globalIgnores = globalIgnored

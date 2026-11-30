@@ -12,7 +12,7 @@ data Acc
   deriving (Eq)
 
 rule :: Rule args
-rule = customRule check (emptyState Empty)
+rule = customRule check Empty
   where
     code = "DL3022"
     severity = DLWarningC

@@ -10,7 +10,7 @@ rule :: Rule Shell.ParsedShell
 rule = dl4001 <> onbuild dl4001
 
 dl4001 :: Rule Shell.ParsedShell
-dl4001 = customRule check (emptyState Set.empty)
+dl4001 = customRule check Set.empty
   where
     code = "DL4001"
     severity = DLWarningC

@@ -27,7 +27,7 @@ rule = scrule <> onbuild scrule
 {-# INLINEABLE rule #-}
 
 scrule :: Rule Shell.ParsedShell
-scrule = customRule check (emptyState Empty)
+scrule = customRule check Empty
   where
     check _ st (From bi) = st |> modify (newStage bi)
     check _ st (Arg name _) = st |> modify (addVars [name])
@@ -42,8 +42,7 @@ scrule = customRule check (emptyState Empty)
     check _ st (Run (RunArgs (ArgumentsList _) _)) = st
     check _ st _ = st
 
-    getFailures line args Empty = foldArguments (runShellCheck line Shell.defaultShellOpts) args
-    getFailures line args s = foldArguments (runShellCheck line (opts s)) args
+    getFailures line args acc = foldArguments (runShellCheck line (currentOpts acc)) args
 
     runShellCheck line options script =
       Set.fromList
@@ -51,6 +50,12 @@ scrule = customRule check (emptyState Empty)
           | c <- Shell.shellcheck options script
         ]
 {-# INLINEABLE scrule #-}
+
+-- | The shell options in effect: the defaults until a stage, @SHELL@, @ARG@,
+-- @ENV@ or shell pragma has been seen.
+currentOpts :: Acc -> Shell.ShellOpts
+currentOpts Empty = Shell.defaultShellOpts
+currentOpts Acc {opts} = opts
 
 newStage :: BaseImage -> Acc -> Acc
 newStage BaseImage {..} Empty =

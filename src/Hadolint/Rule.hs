@@ -1,6 +1,47 @@
-module Hadolint.Rule where
+module Hadolint.Rule
+  ( (|>),
+    -- * Severities
+    DLSeverity (..),
+    severityName,
+    withSeverity,
+    readEitherSeverity,
+    readMaybeSeverity,
+    -- * Rule codes and failures
+    RuleCode (..),
+    CheckFailure (..),
+    Failures,
+    -- * Rule state
+    State,
+    pattern State,
+    failures,
+    state,
+    addFail,
+    modify,
+    replaceWith,
+    -- * Labels
+    LabelName,
+    LabelType (..),
+    labelTypeName,
+    readEitherLabelType,
+    withLabelType,
+    LabelSchema,
+    -- * Building rules
+    Rule,
+    withLineNumber,
+    simpleRule,
+    customRule,
+    veryCustomRule,
+    onbuild,
+    -- * Helpers shared by rules
+    foldArguments,
+    aliasMustBe,
+    archiveFileFormatExtensions,
+    dropQuotes,
+  )
+where
 
 import Data.Default
+import Data.List (find)
 import Data.String (IsString (..))
 import Data.Text (Text, unpack)
 import GHC.Generics (Generic)
@@ -23,7 +64,19 @@ data DLSeverity
   | DLInfoC
   | DLStyleC
   | DLIgnoreC
-  deriving (Eq, Ord, Show, Generic)
+  -- The constructors are declared from most to least severe: the derived 'Ord'
+  -- is the severity order that @--failure-threshold@ compares against.
+  deriving (Eq, Ord, Show, Generic, Enum, Bounded)
+
+-- | The canonical name of a severity. This is the single source of truth for
+-- severity names: the parsers and the 'Pretty' instance below are derived from
+-- it, so adding a constructor cannot leave one of them behind.
+severityName :: DLSeverity -> Text
+severityName DLErrorC = "error"
+severityName DLWarningC = "warning"
+severityName DLInfoC = "info"
+severityName DLStyleC = "style"
+severityName DLIgnoreC = "ignore"
 
 instance Yaml.FromYAML DLSeverity where
   parseYAML = withSeverity pure
@@ -39,36 +92,23 @@ withSeverity f v@(Yaml.Scalar _ (Yaml.SStr b)) =
 withSeverity _ v = Yaml.typeMismatch "severity" v
 
 readEitherSeverity :: Text -> Either String DLSeverity
-readEitherSeverity "error" = Right DLErrorC
-readEitherSeverity "warning" = Right DLWarningC
-readEitherSeverity "info" = Right DLInfoC
-readEitherSeverity "style" = Right DLStyleC
-readEitherSeverity "ignore" = Right DLIgnoreC
-readEitherSeverity "none" = Right DLIgnoreC
-readEitherSeverity t = Left ("Invalid severity: " ++ unpack t)
+readEitherSeverity t =
+  maybe (Left ("Invalid severity: " ++ unpack t)) Right (readMaybeSeverity t)
 
+-- | Inverse of 'severityName', plus the alias @none@ for 'DLIgnoreC'.
 readMaybeSeverity :: Text -> Maybe DLSeverity
-readMaybeSeverity "error" = Just DLErrorC
-readMaybeSeverity "warning" = Just DLWarningC
-readMaybeSeverity "info" = Just DLInfoC
-readMaybeSeverity "style" = Just DLStyleC
-readMaybeSeverity "ignore" = Just DLIgnoreC
 readMaybeSeverity "none" = Just DLIgnoreC
-readMaybeSeverity _ = Nothing
+readMaybeSeverity t = find ((== t) . severityName) [minBound .. maxBound]
 
+-- | The last severity wins. There is deliberately no 'Monoid' instance: no
+-- severity is a right identity for this operation.
 instance Semigroup DLSeverity where _ <> s2 = s2
-
-instance Monoid DLSeverity where mempty = DLIgnoreC
 
 instance Default DLSeverity where
   def = DLInfoC
 
 instance Pretty DLSeverity where
-  pretty DLErrorC = "error"
-  pretty DLWarningC = "warning"
-  pretty DLInfoC = "info"
-  pretty DLStyleC = "style"
-  pretty DLIgnoreC = "ignore"
+  pretty = pretty . severityName
 
 
 newtype RuleCode = RuleCode {unRuleCode :: Text}
@@ -92,6 +132,10 @@ data CheckFailure = CheckFailure
   }
   deriving (Show, Eq)
 
+-- | Failures are ordered by line number only, so this is coarser than 'Eq':
+-- two different failures on the same line compare 'EQ'. The report order
+-- ('Seq.unstableSort' in "Hadolint.Formatter.Format") depends on this, and so
+-- does the ShellCheck rule, which collects its findings in a 'Data.Set.Set'.
 instance Ord CheckFailure where
   a `compare` b = line a `compare` line b
 
@@ -99,11 +143,27 @@ instance Ord CheckFailure where
 type Failures = Seq.Seq CheckFailure
 
 
-data State a = State
-  { failures :: Failures,
-    state :: a
-  }
+-- | The accumulator of a rule: the failures found so far and the rule's own
+-- state.
+--
+-- The constructor is not exported. Rules can read a 'State' (with the 'State'
+-- pattern, 'failures' and 'state') but can only change it with 'addFail',
+-- 'modify' and 'replaceWith', so a rule cannot drop failures it has already
+-- recorded. 'customRule' and 'veryCustomRule' create the initial state.
+data State a = MkState Failures a
   deriving (Show)
+
+-- | Read-only view of a 'State': the failures so far and the rule's own state.
+pattern State :: Failures -> a -> State a
+pattern State fails st <- MkState fails st
+
+{-# COMPLETE State #-}
+
+failures :: State a -> Failures
+failures (MkState fails _) = fails
+
+state :: State a -> a
+state (MkState _ st) = st
 
 
 type LabelName = Text.Text
@@ -116,18 +176,28 @@ data LabelType
   | SemVer
   | Spdx
   | Url
-  deriving (Eq, Show)
+  deriving (Eq, Show, Enum, Bounded)
 
+-- | The canonical name of a label type. The parser and the 'Pretty' instance
+-- are derived from it.
+labelTypeName :: LabelType -> Text
+labelTypeName RawText = "text"
+labelTypeName Url = "url"
+labelTypeName Spdx = "spdx"
+labelTypeName GitHash = "hash"
+labelTypeName Rfc3339 = "rfc3339"
+labelTypeName SemVer = "semver"
+labelTypeName Email = "email"
+
+-- | Inverse of 'labelTypeName'. The empty name also means 'RawText': the
+-- label schema parsers produce it for a label given without a @:type@.
 readEitherLabelType :: Text -> Either Text LabelType
-readEitherLabelType "email" = Right Email
-readEitherLabelType "hash" = Right GitHash
-readEitherLabelType "text" = Right RawText
-readEitherLabelType "rfc3339" = Right Rfc3339
-readEitherLabelType "semver" = Right SemVer
-readEitherLabelType "spdx" = Right Spdx
-readEitherLabelType "url" = Right Url
 readEitherLabelType "" = Right RawText
-readEitherLabelType t = Left ("invalid label type: " <> t)
+readEitherLabelType t =
+  maybe
+    (Left ("invalid label type: " <> t))
+    Right
+    (find ((== t) . labelTypeName) [minBound .. maxBound])
 
 instance Yaml.FromYAML LabelType where
   parseYAML = withLabelType pure
@@ -140,13 +210,7 @@ withLabelType f v@(Yaml.Scalar _ (Yaml.SStr b)) =
 withLabelType _ v = Yaml.typeMismatch "labeltype" v
 
 instance Pretty LabelType where
-  pretty RawText = "text"
-  pretty Url = "url"
-  pretty Spdx = "spdx"
-  pretty GitHash = "hash"
-  pretty Rfc3339 = "rfc3339"
-  pretty SemVer = "semver"
-  pretty Email = "email"
+  pretty = pretty . labelTypeName
 
 type LabelSchema = Map.Map LabelName LabelType
 
@@ -156,28 +220,17 @@ withLineNumber ::
   t1 ->
   InstructionPos args ->
   t2
-withLineNumber f state InstructionPos {instruction, lineNumber} =
-  f lineNumber state instruction
+withLineNumber f st InstructionPos {instruction, lineNumber} =
+  f lineNumber st instruction
 
 addFail :: CheckFailure -> State a -> State a
-addFail failure state@(State fails _) =
-  state
-    { failures =
-        fails
-          Seq.|> failure
-    }
-
-emptyState :: a -> State a
-emptyState = State Seq.empty
-
-simpleState :: State ()
-simpleState = State Seq.empty ()
+addFail failure (MkState fails st) = MkState (fails Seq.|> failure) st
 
 modify :: (a -> a) -> State a -> State a
-modify f s@(State _ st) = s {state = f st}
+modify f (MkState fails st) = MkState fails (f st)
 
 replaceWith :: a -> State a -> State a
-replaceWith newState s = s {state = newState}
+replaceWith newState (MkState fails _) = MkState fails newState
 
 type Rule args = Foldl.Fold (InstructionPos args) Failures
 
@@ -193,7 +246,7 @@ simpleRule ::
   -- | step calculation for the rule. Returns True or False for each line in the dockerfile depending on its validity.
   (Instruction args -> Bool) ->
   Rule args
-simpleRule code severity message checker = customRule step simpleState
+simpleRule code severity message checker = customRule step ()
   where
     step line s instr
       | checker instr = s
@@ -204,9 +257,10 @@ simpleRule code severity message checker = customRule step simpleState
 -- the ability to both accumulate properties and mark failures for every given instruction.
 customRule ::
   (Linenumber -> State a -> Instruction args -> State a) ->
-  State a ->
+  -- | initial state of the rule
+  a ->
   Rule args
-customRule step initial = veryCustomRule step initial failures
+customRule step initial = veryCustomRule step initial (const Seq.empty)
 
 -- | Similarly to 'customRule', it returns a State a for each step, but it has the ability to run a
 -- done callback as the last step of the rule. The done callback can be used to transform the state
@@ -217,13 +271,16 @@ veryCustomRule ::
   -- | step calculation for the rule. Called for each instruction in the docker file
   -- it must return the state after being modified by the rule
   (Linenumber -> State a -> Instruction args -> State a) ->
-  -- | initial state
-  State a ->
-  -- | done callaback. It is passed the final accumulated state and it should return all failures
-  -- found by the rule
-  (State a -> Failures) ->
+  -- | initial state of the rule
+  a ->
+  -- | done callback. It is passed the rule's final state and returns the failures it implies.
+  -- They are reported after the failures the step function recorded, which are always kept.
+  (a -> Failures) ->
   Rule args
-veryCustomRule step = Foldl.Fold (withLineNumber step)
+veryCustomRule step initial done =
+  Foldl.Fold (withLineNumber step) (MkState Seq.empty initial) finish
+  where
+    finish (MkState fails st) = fails <> done st
 
 foldArguments :: (a -> b) -> Arguments a -> b
 foldArguments applyRule args =
@@ -267,14 +324,12 @@ dropQuotes = Text.dropAround quotes
     quotes _ = False
 
 
--- | Unwraps ONBUILD instructions and applies the rule to the content
---
+-- | Unwraps ONBUILD instructions and applies the rule to the content. All
+-- other instructions are skipped, so the wrapped rule only ever sees the
+-- contents of ONBUILD instructions.
 onbuild :: Rule args -> Rule args
-onbuild rule =
-  Foldl.prefilter isOnbuild (Foldl.premap unwrapOnbuild rule)
+onbuild (Foldl.Fold step initial done) = Foldl.Fold onbuildStep initial done
   where
-    isOnbuild InstructionPos {instruction = OnBuild {}} = True
-    isOnbuild _ = False
-
-    unwrapOnbuild inst@InstructionPos {instruction = OnBuild i} = inst {instruction = i}
-    unwrapOnbuild inst = inst
+    onbuildStep acc inst@InstructionPos {instruction = OnBuild i} =
+      step acc inst {instruction = i}
+    onbuildStep acc _ = acc

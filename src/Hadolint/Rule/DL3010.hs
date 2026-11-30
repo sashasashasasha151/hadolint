@@ -18,13 +18,13 @@ data Acc
   | Empty
 
 rule :: Rule Shell.ParsedShell
-rule = veryCustomRule check (emptyState Empty) markFailures
+rule = veryCustomRule check Empty markFailures
   where
     code = "DL3010"
     severity = DLInfoC
     message = "Use `ADD` for extracting archives into an image"
 
-    check _ _ (From _) = emptyState Empty
+    check _ st (From _) = st |> replaceWith Empty
     check line st (Copy (CopyArgs srcs tgt) (CopyFlags _ _ _ _ NoSource _)) =
       st |> modify (rememberArchives line srcs tgt)
     check _ st (Run (RunArgs args _))
@@ -34,10 +34,10 @@ rule = veryCustomRule check (emptyState Empty) markFailures
       | otherwise = st
     check _ st _ = st
 
-    markFailures :: State Acc -> Failures
-    markFailures (State fails (Acc _ e)) =
-      Set.foldl' (Seq.|>) fails (Set.map makeFail e)
-    markFailures st = failures st
+    markFailures :: Acc -> Failures
+    markFailures (Acc _ e) =
+      Set.foldl' (Seq.|>) Seq.empty (Set.map makeFail e)
+    markFailures Empty = Seq.empty
 
     makeFail :: (Linenumber, Text.Text) -> CheckFailure
     makeFail (line, _) = CheckFailure {..}

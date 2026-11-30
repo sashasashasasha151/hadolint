@@ -13,7 +13,7 @@ import qualified Data.ByteString.Char8 as Char8
 import Data.Sequence (Seq)
 import qualified Data.Text as Text
 import GHC.Generics
-import Hadolint.Formatter.Format (Result (..), errorPosition)
+import Hadolint.Formatter.Format (Result (..), errorPosition, parseErrorCode)
 import Hadolint.Rule (CheckFailure (..), DLSeverity (..), RuleCode (..))
 import System.IO
 import Text.Megaparsec (TraversableStream)
@@ -80,7 +80,7 @@ instance ToJSON FingerprintIssue where
 errorToIssue :: (VisualStream s, TraversableStream s, ShowErrorComponent e) => ParseErrorBundle s e -> Issue
 errorToIssue err =
   Issue
-    { checkName = "DL1000",
+    { checkName = unRuleCode parseErrorCode,
       description = Text.pack $ errorBundlePretty err,
       location = LocPos (Text.pack $ sourceName pos) Pos {..},
       impact = severityText DLErrorC

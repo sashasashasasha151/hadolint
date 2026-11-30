@@ -13,6 +13,7 @@ import qualified Data.Text.Encoding as TextEncoding
 import Hadolint.Formatter.Format
   ( Result (..),
     errorPosition,
+    parseErrorCode,
     severityText,
     errorMessage
   )
@@ -43,7 +44,7 @@ instance (VisualStream s, TraversableStream s, ShowErrorComponent e) => ToJSON (
         "line" .= unPos (sourceLine pos),
         "column" .= unPos (sourceColumn pos),
         "level" .= severityText DLErrorC,
-        "code" .= ("DL1000" :: Text.Text),
+        "code" .= unRuleCode parseErrorCode,
         "message" .= errorMessage err
       ]
     where

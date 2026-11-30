@@ -18,7 +18,7 @@ data Acc
   deriving (Show)
 
 rule :: Rule args
-rule = veryCustomRule check (emptyState Empty) mark
+rule = veryCustomRule check Empty mark
   where
     code = "DL3066"
     severity = DLInfoC
@@ -33,8 +33,8 @@ rule = veryCustomRule check (emptyState Empty) mark
     check _ st (Env pairs) = st |> modify (\acc -> foldr (registerArg . fst) acc pairs)
     check _ st _ = st
 
-    mark (State fails (Acc _ lines _)) = Map.foldl' (Seq.|>) fails (fmap fail lines)
-    mark st = failures st
+    mark (Acc _ lines _) = Map.foldl' (Seq.|>) Seq.empty (fmap fail lines)
+    mark Empty = Seq.empty
 
     fail line = CheckFailure {..}
 {-# INLINEABLE rule #-}

@@ -11,6 +11,7 @@ import Hadolint.Formatter.Format
   ( Result (..),
     errorMessage,
     errorPosition,
+    parseErrorCode,
   )
 import Hadolint.Meta
   ( getShortVersion,
@@ -76,7 +77,7 @@ instance
                     else "sh"
   toJSON (SarifError err) =
     object
-      [ "ruleId" .= Text.pack "DL1000",
+      [ "ruleId" .= unRuleCode parseErrorCode,
         "level" .= Text.pack "error",
         "message"
           .= object

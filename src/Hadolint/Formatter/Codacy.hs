@@ -7,7 +7,7 @@ import Data.Aeson hiding (Result)
 import qualified Data.ByteString.Lazy.Char8 as B
 import Data.Sequence (Seq)
 import qualified Data.Text as Text
-import Hadolint.Formatter.Format (Result (..), errorPosition)
+import Hadolint.Formatter.Format (Result (..), errorPosition, parseErrorCode)
 import Hadolint.Rule (CheckFailure (..), RuleCode (..))
 import System.IO
 import Text.Megaparsec (TraversableStream)
@@ -30,7 +30,7 @@ errorToIssue :: (VisualStream s, TraversableStream s, ShowErrorComponent e) => P
 errorToIssue err =
   Issue
     { filename = Text.pack $ sourceName pos,
-      patternId = "DL1000",
+      patternId = unRuleCode parseErrorCode,
       msg = Text.pack $ errorBundlePretty err,
       line = linenumber
     }

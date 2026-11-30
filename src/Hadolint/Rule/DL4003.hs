@@ -6,7 +6,7 @@ import Language.Docker.Syntax (Instruction (..))
 data HasCmd = HasCmd | NoCmd
 
 rule :: Rule args
-rule = customRule check (emptyState NoCmd)
+rule = customRule check NoCmd
   where
     code = "DL4003"
     severity = DLWarningC

@@ -21,7 +21,7 @@ rule = dl3060 <> onbuild dl3060
 {-# INLINEABLE rule #-}
 
 dl3060 :: Rule Shell.ParsedShell
-dl3060 = veryCustomRule check (emptyState Empty) markFailures
+dl3060 = veryCustomRule check Empty markFailures
   where
     code = "DL3060"
     severity = DLInfoC
@@ -43,9 +43,9 @@ dl3060 = veryCustomRule check (emptyState Empty) markFailures
     check _ st _ = st
 
     -- Produce failures from the final state Acc
-    markFailures :: State Acc -> Failures
-    markFailures (State fails Empty) = fails
-    markFailures (State _ Acc {..}) = inactive |> Map.foldMapWithKey mapFail
+    markFailures :: Acc -> Failures
+    markFailures Empty = mempty
+    markFailures Acc {..} = inactive |> Map.foldMapWithKey mapFail
       where
         mapFail line from
           | from == current = pure CheckFailure {..}

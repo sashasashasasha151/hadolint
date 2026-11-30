@@ -1,3 +1,6 @@
+-- See "Hadolint.Config.Configuration": records are built by field name.
+{-# OPTIONS_GHC -Werror=missing-fields #-}
+
 module Hadolint.Config.Environment
   ( getConfigFromEnvironment
   )
@@ -16,22 +19,38 @@ import System.Environment
 
 
 getConfigFromEnvironment :: IO PartialConfiguration
-getConfigFromEnvironment =
-  PartialConfiguration
-    <$> maybeTruthy "HADOLINT_NOFAIL"
-    <*> isSet "NO_COLOR"
-    <*> maybeTruthy "HADOLINT_VERBOSE"
-    <*> getFormat
-    <*> getOverrideList "HADOLINT_OVERRIDE_ERROR"
-    <*> getOverrideList "HADOLINT_OVERRIDE_WARNING"
-    <*> getOverrideList "HADOLINT_OVERRIDE_INFO"
-    <*> getOverrideList "HADOLINT_OVERRIDE_STYLE"
-    <*> getOverrideList "HADOLINT_IGNORE"
-    <*> getAllowedSet "HADOLINT_TRUSTED_REGISTRIES"
-    <*> getLabelSchema "HADOLINT_REQUIRE_LABELS"
-    <*> maybeTruthy "HADOLINT_STRICT_LABELS"
-    <*> maybeTruthy "HADOLINT_DISABLE_IGNORE_PRAGMA"
-    <*> getFailureThreshold
+getConfigFromEnvironment = do
+  partialNoFail <- maybeTruthy "HADOLINT_NOFAIL"
+  partialNoColor <- isSet "NO_COLOR"
+  partialVerbose <- maybeTruthy "HADOLINT_VERBOSE"
+  partialFormats <- getFormat
+  partialErrorRules <- getOverrideList "HADOLINT_OVERRIDE_ERROR"
+  partialWarningRules <- getOverrideList "HADOLINT_OVERRIDE_WARNING"
+  partialInfoRules <- getOverrideList "HADOLINT_OVERRIDE_INFO"
+  partialStyleRules <- getOverrideList "HADOLINT_OVERRIDE_STYLE"
+  partialIgnoreRules <- getOverrideList "HADOLINT_IGNORE"
+  partialAllowedRegistries <- getAllowedSet "HADOLINT_TRUSTED_REGISTRIES"
+  partialLabelSchema <- getLabelSchema "HADOLINT_REQUIRE_LABELS"
+  partialStrictLabels <- maybeTruthy "HADOLINT_STRICT_LABELS"
+  partialDisableIgnorePragma <- maybeTruthy "HADOLINT_DISABLE_IGNORE_PRAGMA"
+  partialFailureThreshold <- getFailureThreshold
+  return
+    PartialConfiguration
+      { partialNoFail,
+        partialNoColor,
+        partialVerbose,
+        partialFormats,
+        partialErrorRules,
+        partialWarningRules,
+        partialInfoRules,
+        partialStyleRules,
+        partialIgnoreRules,
+        partialAllowedRegistries,
+        partialLabelSchema,
+        partialStrictLabels,
+        partialDisableIgnorePragma,
+        partialFailureThreshold
+      }
 
 
 isSet :: String -> IO (Maybe Bool)

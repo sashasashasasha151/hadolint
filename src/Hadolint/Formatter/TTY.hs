@@ -38,13 +38,14 @@ hWrite ::
   (VisualStream s, TraversableStream s, ShowErrorComponent e, Foldl.Foldable f) =>
   Handle ->
   f (Result s e) ->
+  -- | no colour: 'True' disables colour codes, as for 'formatCheck'
   Bool ->
   IO ()
-hWrite handle results color = mapM_ writeResult results
+hWrite handle results nocolor = mapM_ writeResult results
   where
     writeResult Result {fileName, errors, checks} = writeErrors errors >> writeChecks fileName checks
     writeErrors = mapM_ (hPutStrLn handle . formatError)
-    writeChecks fileName = mapM_ (hPutStrLn handle . Text.unpack . formatCheck color fileName)
+    writeChecks fileName = mapM_ (hPutStrLn handle . Text.unpack . formatCheck nocolor fileName)
 
 colorizedSeverity :: DLSeverity -> Text.Text
 colorizedSeverity s =

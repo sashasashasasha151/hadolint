@@ -18,7 +18,7 @@ data Acc = Acc
   }
 
 rule :: Rule ParsedShell
-rule = customRule check (emptyState (Acc Nothing False Map.empty))
+rule = customRule check (Acc Nothing False Map.empty)
   where
     code = "DL4006"
     severity = DLWarningC

@@ -6,7 +6,7 @@ import Language.Docker.Syntax (Instruction (..))
 data HasEntry = HasEntry | NoEntry
 
 rule :: Rule args
-rule = customRule check (emptyState NoEntry)
+rule = customRule check NoEntry
   where
     code = "DL4004"
     severity = DLErrorC

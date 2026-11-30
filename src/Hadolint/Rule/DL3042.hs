@@ -3,7 +3,7 @@ module Hadolint.Rule.DL3042 (rule) where
 import Data.List (isInfixOf)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
-import Data.Maybe (fromMaybe, isNothing, isJust, fromJust)
+import Data.Maybe (fromMaybe)
 import qualified Data.Set as Set
 import Data.Text (Text)
 import qualified Data.Text as Text
@@ -30,7 +30,7 @@ rule = dl3042 <> onbuild dl3042
 {-# INLINEABLE rule #-}
 
 dl3042 :: Rule Shell.ParsedShell
-dl3042 = customRule check (emptyState Empty)
+dl3042 = customRule check Empty
   where
     code = "DL3042"
     severity = DLWarningC
@@ -114,11 +114,10 @@ registerEnv pairs Acc {..}
 
 pipNoCacheDirSet :: Pairs -> Bool
 pipNoCacheDirSet [] = False
-pipNoCacheDirSet pairs
-  | isNothing (lookup "PIP_NO_CACHE_DIR" pairs) = False
-  | val <- lookup "PIP_NO_CACHE_DIR" pairs,
-    isJust val && fromJust val `notElem` truthy = False
-  | otherwise = True
+pipNoCacheDirSet pairs =
+  case lookup "PIP_NO_CACHE_DIR" pairs of
+    Nothing -> False
+    Just val -> val `elem` truthy
 
 truthy :: Set.Set Text
 truthy = Set.fromList ["1", "true", "True", "TRUE", "on", "On", "ON", "yes", "Yes", "YES"]

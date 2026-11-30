@@ -24,7 +24,7 @@ data Acc
   | Empty
 
 rule :: Rule args
-rule = customRule check (emptyState Empty)
+rule = customRule check Empty
   where
     code = "DL3045"
     severity = DLWarningC

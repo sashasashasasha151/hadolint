@@ -11,6 +11,7 @@ import Hadolint.Formatter.Format
   ( Result (..),
     errorBundlePretty,
     errorPosition,
+    parseErrorCode,
     severityText,
   )
 import Hadolint.Rule (CheckFailure (..), RuleCode (..))
@@ -105,7 +106,7 @@ errorToNode err filename =
       elementAttributes =
         Map.fromList
           [ ("id", providerID <> ".error"),
-            ("name", "DL1000"),
+            ("name", unRuleCode parseErrorCode),
             ("time", "0.001")
           ],
       elementNodes =

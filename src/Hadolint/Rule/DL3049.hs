@@ -27,26 +27,26 @@ data Acc
 -- triggers on a `FROM` instruction when label `label` is not defined within
 -- that stage. Tracks defined labels through multi stage builds
 missingLabelRule :: LabelName -> Rule args
-missingLabelRule label = veryCustomRule check (emptyState Empty) markFailure
+missingLabelRule label = veryCustomRule check Empty markFailure
   where
     code = "DL3049"
     severity = DLInfoC
     message = "Label `" <> label <> "` is missing."
-    check line state (From img) =
-      state |> modify (currentStage (StageID img line))
-    check _ state (Copy (CopyArgs _ _) (CopyFlags _ _ _ _ (CopySource src) _)) =
-      state |> modify (markSilentByAlias src)
-    check _ state (Label pairs)
+    check line st (From img) =
+      st |> modify (currentStage (StageID img line))
+    check _ st (Copy (CopyArgs _ _) (CopyFlags _ _ _ _ (CopySource src) _)) =
+      st |> modify (markSilentByAlias src)
+    check _ st (Label pairs)
       | label `elem` fmap fst pairs =
-          state
-            |> modify (markSilentByAlias (getCurrentStageName state))
+          st
+            |> modify (markSilentByAlias (getCurrentStageName st))
             |> modify markGood
-      | otherwise = state
-    check _ state _ = state
+      | otherwise = st
+    check _ st _ = st
 
-    markFailure :: State Acc -> Failures
-    markFailure (State fails (Acc _ _ _ b)) = Set.foldl' (Seq.|>) fails (Set.map markFail b)
-    markFailure st = failures st
+    markFailure :: Acc -> Failures
+    markFailure (Acc _ _ _ b) = Set.foldl' (Seq.|>) Seq.empty (Set.map markFail b)
+    markFailure Empty = Seq.empty
 
     markFail (StageID _ line) = CheckFailure {..}
 

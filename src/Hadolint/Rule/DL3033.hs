@@ -25,7 +25,7 @@ rule = dl3033 <> onbuild dl3033
 {-# INLINEABLE rule #-}
 
 dl3033 :: Rule Shell.ParsedShell
-dl3033 = customRule check (emptyState Empty)
+dl3033 = customRule check Empty
   where
     code = "DL3033"
     severity = DLWarningC

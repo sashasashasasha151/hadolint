@@ -1,3 +1,9 @@
+-- ApplicativeDo lets 'parseConfiguration' build 'PartialConfiguration' by
+-- field name although optparse-applicative parsers are not monads. See
+-- "Hadolint.Config.Configuration": records are built by field name.
+{-# LANGUAGE ApplicativeDo #-}
+{-# OPTIONS_GHC -Werror=missing-fields #-}
+
 module Hadolint.Config.Commandline
   ( CommandlineConfig (..),
     parseCommandline
@@ -94,22 +100,40 @@ parseCommandline =
             )
         )
 
-    parseConfiguration =
-      PartialConfiguration
-        <$> parseNoFail
-        <*> parseNoColor
-        <*> parseVerbose
-        <*> parseOutputFormat
-        <*> parseErrorList
-        <*> parseWarningList
-        <*> parseInfoList
-        <*> parseStyleList
-        <*> parseIgnoreList
-        <*> parseAllowedRegistries
-        <*> parseLabelSchema
-        <*> parseStrictlabels
-        <*> parseDisableIgnorePragma
-        <*> parseFailureThreshold
+    -- The statements are independent, so ApplicativeDo turns this into
+    -- @<$>@/@<*>@ in this order (which is also the order in @--help@).
+    parseConfiguration = do
+      partialNoFail <- parseNoFail
+      partialNoColor <- parseNoColor
+      partialVerbose <- parseVerbose
+      partialFormats <- parseOutputFormat
+      partialErrorRules <- parseErrorList
+      partialWarningRules <- parseWarningList
+      partialInfoRules <- parseInfoList
+      partialStyleRules <- parseStyleList
+      partialIgnoreRules <- parseIgnoreList
+      partialAllowedRegistries <- parseAllowedRegistries
+      partialLabelSchema <- parseLabelSchema
+      partialStrictLabels <- parseStrictlabels
+      partialDisableIgnorePragma <- parseDisableIgnorePragma
+      partialFailureThreshold <- parseFailureThreshold
+      pure
+        PartialConfiguration
+          { partialNoFail,
+            partialNoColor,
+            partialVerbose,
+            partialFormats,
+            partialErrorRules,
+            partialWarningRules,
+            partialInfoRules,
+            partialStyleRules,
+            partialIgnoreRules,
+            partialAllowedRegistries,
+            partialLabelSchema,
+            partialStrictLabels,
+            partialDisableIgnorePragma,
+            partialFailureThreshold
+          }
 
     -- All optional flags with boolean value must not have a default value. The
     -- optional parser then converts it to Nothing.

@@ -8,7 +8,7 @@ import Hadolint.Rule
 import Language.Docker.Syntax
 
 rule :: Rule args
-rule = customRule check (emptyState Set.empty)
+rule = customRule check Set.empty
   where
     code = "DL3006"
     severity = DLWarningC

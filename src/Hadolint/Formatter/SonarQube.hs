@@ -10,7 +10,8 @@ import qualified Data.Text as Text
 import Hadolint.Formatter.Format
   ( Result (..),
     errorPosition,
-    errorMessage
+    errorMessage,
+    parseErrorCode
   )
 import Hadolint.Rule
   ( CheckFailure (..),
@@ -55,7 +56,7 @@ instance (VisualStream s,
   toJSON (SonarQubeError filename err) =
     object
       [ "engineId" .= Text.pack "Hadolint",
-        "ruleId" .= Text.pack "DL1000",
+        "ruleId" .= unRuleCode parseErrorCode,
         "severity" .= Text.pack "BLOCKER",
         "type" .= Text.pack "BUG",
         "primaryLocation" .= object
