@@ -43,6 +43,7 @@ library
     Hadolint.Lint
     Hadolint.Meta
     Hadolint.Pragma
+    Hadolint.RegistryPattern
     Hadolint.Process
     Hadolint.Rule
     Hadolint.Rule.DL1001

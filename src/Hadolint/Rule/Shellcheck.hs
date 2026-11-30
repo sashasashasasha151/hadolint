@@ -11,16 +11,18 @@ import Language.Docker.Syntax
 import qualified ShellCheck.Interface
 
 
+-- | The shell options of the stage being linted are kept only in 'opts'. The
+-- options of the stages before it are in 'earlierStageOpts', keyed by stage
+-- index, so that a stage built `FROM` an earlier one can inherit them.
 data Acc
   = Acc
       { opts :: Shell.ShellOpts,
         defaultOpts :: Shell.ShellOpts,
         stageIdx :: Int,
-        stageOpts :: Map.Map Int Shell.ShellOpts,
+        earlierStageOpts :: Map.Map Int Shell.ShellOpts,
         stages :: Map.Map Int Text.Text
       }
   | Empty
-
 
 rule :: Rule Shell.ParsedShell
 rule = scrule <> onbuild scrule
@@ -58,136 +60,57 @@ newStage BaseImage {..} Empty =
     { opts = Shell.defaultShellOpts,
       defaultOpts = Shell.defaultShellOpts,
       stageIdx = 0,
-      stageOpts = Map.singleton 0 Shell.defaultShellOpts,
+      earlierStageOpts = Map.empty,
       stages = fromAlias alias
     }
   where
     fromAlias Nothing = Map.empty
     fromAlias (Just a) = Map.singleton 0 (unImageAlias a)
 newStage BaseImage {..} Acc {..} =
-  if Map.null (Map.filter (== imageName image) stages)
-  then
-    Acc
-      { opts = defaultOpts,
-        defaultOpts,
-        stageIdx = stageIdx + 1,
-        stageOpts = Map.insert (stageIdx + 1) defaultOpts stageOpts,
-        stages = fromAlias (stageIdx + 1) alias
-      }
-  else do
-  let idx = getIdx getList
-      theOpts = toOpts ( Map.lookup idx stageOpts )
-   in
-      Acc
-        { opts = theOpts,
-          defaultOpts,
-          stageIdx = stageIdx + 1,
-          stageOpts = Map.insert (stageIdx + 1) theOpts stageOpts,
-          stages = fromAlias (stageIdx + 1) alias
-        }
+  Acc
+    { opts = inherited,
+      defaultOpts,
+      stageIdx = stageIdx + 1,
+      earlierStageOpts = finished,
+      stages = fromAlias (stageIdx + 1) alias
+    }
   where
+    finished = Map.insert stageIdx opts earlierStageOpts
+    -- A stage built from an earlier stage starts with that stage's options.
+    inherited =
+      case Map.lookupMin (Map.filter (== imageName image) stages) of
+        Nothing -> defaultOpts
+        Just (idx, _) -> Map.findWithDefault defaultOpts idx finished
     fromAlias _ Nothing = stages
     fromAlias idx (Just a) = Map.insert idx (unImageAlias a) stages
 
-    getIdx [] = 0
-    getIdx [(k, _)] = k
-    getIdx ((k, _):_:_) = k
+-- | The state before the first `FROM`, with the given options.
+beforeFirstStage :: Shell.ShellOpts -> Shell.ShellOpts -> Acc
+beforeFirstStage current defaults =
+  Acc
+    { opts = current,
+      defaultOpts = defaults,
+      stageIdx = 0,
+      earlierStageOpts = Map.empty,
+      stages = Map.empty
+    }
 
-    getList = Map.toList (Map.filter (== imageName image) stages)
-
-    toOpts Nothing = defaultOpts
-    toOpts (Just o) = o
+-- | Changes the options of the current stage.
+modifyOpts :: (Shell.ShellOpts -> Shell.ShellOpts) -> Acc -> Acc
+modifyOpts f Empty = beforeFirstStage (f Shell.defaultShellOpts) Shell.defaultShellOpts
+modifyOpts f acc@Acc {opts} = acc {opts = f opts}
 
 addVars :: [Text.Text] -> Acc -> Acc
-addVars vars Empty = do
-  let opts =
-        Shell.ShellOpts
-          { shellName = Shell.shellName Shell.defaultShellOpts,
-            envVars = Shell.envVars Shell.defaultShellOpts <> Set.fromList vars
-          }
-   in
-    Acc
-      {
-        opts,
-        defaultOpts = Shell.defaultShellOpts,
-        stageIdx = 0,
-        stageOpts = Map.singleton 0 opts,
-        stages = Map.empty
-      }
-addVars vars Acc {..} = do
-  let newOpts =
-        Shell.ShellOpts
-          { shellName = Shell.shellName opts,
-            envVars = Shell.envVars opts <> Set.fromList vars
-          }
-   in
-    Acc
-      { opts = newOpts,
-        defaultOpts,
-        stageIdx,
-        stageOpts = Map.update (\_ -> Just newOpts) stageIdx stageOpts,
-        stages
-      }
+addVars vars = modifyOpts (Shell.addVars vars)
 
 setShell :: Text.Text -> Acc -> Acc
-setShell sh Empty = do
-  let opts =
-        Shell.ShellOpts
-          { shellName = sh,
-            envVars = Shell.envVars Shell.defaultShellOpts
-          }
-   in
-    Acc
-      { opts,
-        defaultOpts = Shell.defaultShellOpts,
-        stageIdx = 0,
-        stageOpts = Map.singleton 0 opts,
-        stages = Map.empty
-      }
-setShell sh Acc {..} = do
-  let newOpts =
-        Shell.ShellOpts
-          { shellName = sh,
-            envVars = Shell.envVars opts
-          }
-   in
-    Acc
-      { opts = newOpts,
-        defaultOpts,
-        stageIdx,
-        stageOpts = Map.update (\_ -> Just newOpts) stageIdx stageOpts,
-        stages
-      }
+setShell sh = modifyOpts (Shell.setShell sh)
 
 shellPragma :: Text.Text -> Acc -> Acc
-shellPragma sh Empty = do
-  let newOpts =
-        Shell.ShellOpts
-          { shellName = sh,
-            envVars = Shell.envVars Shell.defaultShellOpts
-          }
-   in
-    Acc
-      { opts = newOpts,
-        defaultOpts = newOpts,
-        stageIdx = 0,
-        stageOpts = Map.singleton 0 newOpts,
-        stages = Map.empty
-      }
-shellPragma sh Acc {..} = do
-  let newOpts =
-        Shell.ShellOpts
-          { shellName = sh,
-            envVars = Shell.envVars opts
-          }
-   in
-    Acc
-      { opts = newOpts,
-        defaultOpts,
-        stageIdx,
-        stageOpts = Map.update (\_ -> Just newOpts) stageIdx stageOpts,
-        stages
-      }
+shellPragma sh Empty =
+  let newOpts = Shell.setShell sh Shell.defaultShellOpts
+   in beforeFirstStage newOpts newOpts
+shellPragma sh acc = modifyOpts (Shell.setShell sh) acc
 
 -- | Converts ShellCheck errors into our own errors type
 toFailure :: Linenumber ->

@@ -11,7 +11,7 @@ import Data.Text (Text, pack, unpack, drop, splitOn, breakOn)
 import Hadolint.Formatter.Format (OutputFormat (..), readMaybeOutputFormat)
 import Hadolint.Config.Configuration
 import Hadolint.Rule
-import Language.Docker.Syntax
+import Hadolint.RegistryPattern (RegistryPattern, registryPattern)
 import System.Environment
 
 
@@ -80,18 +80,15 @@ getRulecodes s = do
   let rules = coerce (list :: Text)
   return rules
 
-getAllowedSet :: String -> IO (Set Registry)
+getAllowedSet :: String -> IO (Set RegistryPattern)
 getAllowedSet env = do
   maybeString <- lookupEnv env
   case maybeString of
     Just s -> return $ Data.Set.fromList (getAllowed (pack s))
     Nothing -> return Data.Set.empty
 
-getAllowed :: Text -> [Registry]
-getAllowed s = do
-  list <- splitOn "," s
-  let regs = coerce (list :: Text)
-  return regs
+getAllowed :: Text -> [RegistryPattern]
+getAllowed s = map registryPattern (splitOn "," s)
 
 getLabelSchema :: String -> IO LabelSchema
 getLabelSchema env = do

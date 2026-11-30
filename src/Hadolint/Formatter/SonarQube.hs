@@ -9,6 +9,8 @@ import Data.Sequence (Seq)
 import qualified Data.Text as Text
 import Hadolint.Formatter.Format
   ( Result (..),
+    checks,
+    errors,
     errorPosition,
     errorMessage
   )
@@ -76,11 +78,11 @@ instance (VisualStream s,
 
 
 formatResult :: Maybe FilePath -> Result s e -> Seq (SonarQubeFormat s e)
-formatResult filePathInReport (Result filename errors checks) = allMessages
+formatResult filePathInReport result@(Result filename _) = allMessages
   where
     allMessages = errorMessages <> checkMessages
-    errorMessages = fmap (SonarQubeError filepath) errors
-    checkMessages = fmap (SonarQubeCheck filepath) checks
+    errorMessages = fmap (SonarQubeError filepath) (errors result)
+    checkMessages = fmap (SonarQubeCheck filepath) (checks result)
     filepath = if null filePathInReport then filename else getFilePath filePathInReport
 
 hWrite ::

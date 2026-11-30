@@ -39,7 +39,7 @@ missingLabelRule label = veryCustomRule check (emptyState Empty) markFailure
     check _ state (Label pairs)
       | label `elem` fmap fst pairs =
           state
-            |> modify (markSilentByAlias (getCurrentStageName state))
+            |> modify (maybe id markSilentByAlias (getCurrentStageName state))
             |> modify markGood
       | otherwise = state
     check _ state _ = state
@@ -76,7 +76,9 @@ markSilentByAlias silentname (Acc stageid good silent bad) =
     byName (StageID BaseImage {alias = Just als} _) = unImageAlias als == silentname
     remove set fromThis = Set.difference fromThis set
 
-getCurrentStageName :: State Acc -> Text.Text
-getCurrentStageName (State _ (Acc (StageID BaseImage {image, alias = Nothing} _) _ _ _)) = imageName image
-getCurrentStageName (State _ (Acc (StageID BaseImage {alias = Just als} _) _ _ _)) = unImageAlias als
-getCurrentStageName _ = ""
+-- | The alias (or else the image name) of the current stage; Nothing before
+-- the first `FROM`.
+getCurrentStageName :: State Acc -> Maybe Text.Text
+getCurrentStageName (State _ (Acc (StageID BaseImage {image, alias = Nothing} _) _ _ _)) = Just (imageName image)
+getCurrentStageName (State _ (Acc (StageID BaseImage {alias = Just als} _) _ _ _)) = Just (unImageAlias als)
+getCurrentStageName (State _ Empty) = Nothing

@@ -13,7 +13,7 @@ import qualified Data.ByteString.Char8 as Char8
 import Data.Sequence (Seq)
 import qualified Data.Text as Text
 import GHC.Generics
-import Hadolint.Formatter.Format (Result (..), errorPosition)
+import Hadolint.Formatter.Format (Result (..), checks, errorPosition, errors)
 import Hadolint.Rule (CheckFailure (..), DLSeverity (..), RuleCode (..))
 import System.IO
 import Text.Megaparsec (TraversableStream)
@@ -121,7 +121,8 @@ issueToFingerprintIssue i =
     }
 
 formatResult :: (VisualStream s, TraversableStream s, ShowErrorComponent e) => Result s e -> Maybe FilePath -> Seq Issue
-formatResult (Result filename errors checks) filePathInReport = (errorToIssue <$> errors) <> (checkToIssue filename filePathInReport <$> checks)
+formatResult result@(Result filename _) filePathInReport =
+  (errorToIssue <$> errors result) <> (checkToIssue filename filePathInReport <$> checks result)
 
 formatGitLabResult ::
   (VisualStream s, TraversableStream s, ShowErrorComponent e) =>

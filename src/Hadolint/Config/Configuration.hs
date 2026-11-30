@@ -14,8 +14,8 @@ import Data.Text (Text)
 import Data.YAML ((.:?), (.!=))
 import GHC.Generics (Generic)
 import Hadolint.Formatter.Format (OutputFormat (..))
+import Hadolint.RegistryPattern (RegistryPattern, registryPattern)
 import Hadolint.Rule (RuleCode (..), DLSeverity (..), LabelSchema)
-import Language.Docker
 import Prettyprinter
 import qualified Data.Map as Map
 import qualified Data.Set as Set
@@ -33,7 +33,7 @@ data Configuration =
       infoRules :: [RuleCode],
       styleRules :: [RuleCode],
       ignoreRules :: [RuleCode],
-      allowedRegistries :: Set.Set Registry,
+      allowedRegistries :: Set.Set RegistryPattern,
       labelSchema :: LabelSchema,
       strictLabels :: Bool,
       disableIgnorePragma :: Bool,
@@ -105,11 +105,11 @@ prettyPrintRulelist name lst =
 
 -- | This function needs to convert the set to a list because Doc ann is not
 -- ordered.
-prettyPrintRegistries :: Set.Set Registry -> Doc ann
+prettyPrintRegistries :: Set.Set RegistryPattern -> Doc ann
 prettyPrintRegistries regs =
   nest 2 ( "allowed registries:\n"
              <> prettyPrintList
-                 (\r -> "-" <+> pretty (unRegistry r))
+                 (\r -> "-" <+> pretty r)
                  (Set.toList regs)
          )
 
@@ -138,7 +138,7 @@ data PartialConfiguration =
       partialInfoRules :: [RuleCode],
       partialStyleRules :: [RuleCode],
       partialIgnoreRules :: [RuleCode],
-      partialAllowedRegistries :: Set.Set Registry,
+      partialAllowedRegistries :: Set.Set RegistryPattern,
       partialLabelSchema :: LabelSchema,
       partialStrictLabels :: Maybe Bool,
       partialDisableIgnorePragma :: Maybe Bool,
@@ -206,7 +206,7 @@ instance Yaml.FromYAML PartialConfiguration where
         partialWarningRules = overrideWarningRules override
         partialInfoRules = overrideInfoRules override
         partialStyleRules = overrideStyleRules override
-        partialAllowedRegistries = Set.fromList (coerce (trusted :: [Text]))
+        partialAllowedRegistries = Set.fromList (map registryPattern trusted)
     partialFailureThreshold <- m .:? "failure-threshold"
     return PartialConfiguration {..}
 

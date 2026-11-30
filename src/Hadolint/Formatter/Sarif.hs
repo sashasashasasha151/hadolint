@@ -9,6 +9,8 @@ import Data.Sequence as Seq
 import qualified Data.Text as Text
 import Hadolint.Formatter.Format
   ( Result (..),
+    checks,
+    errors,
     errorMessage,
     errorPosition,
   )
@@ -108,11 +110,11 @@ instance
       column = unPos $ sourceColumn pos
 
 formatResult :: Result s e -> Seq (SarifFormat s e)
-formatResult (Result filename errors checks) = allMessages
+formatResult result@(Result filename _) = allMessages
   where
     allMessages = errorMessages <> checkMessages
-    checkMessages = fmap (SarifCheck filename) checks
-    errorMessages = fmap SarifError errors
+    checkMessages = fmap (SarifCheck filename) (checks result)
+    errorMessages = fmap SarifError (errors result)
 
 hWrite ::
   ( VisualStream s,

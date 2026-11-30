@@ -1,8 +1,56 @@
-module Hadolint.Shell where
+module Hadolint.Shell
+  ( CmdPart (..),
+    Command (..),
+    -- ParsedShell is abstract: build it with parseShell.
+    ParsedShell,
+    original,
+    parsed,
+    presentCommands,
+    ShellOpts (..),
+    defaultShellOpts,
+    addVars,
+    setShell,
+    shellcheck,
+    nonPosixShells,
+    shellBasename,
+    hasUnsupportedShebang,
+    parseShell,
+    findCommandsInResult,
+    extractTokensWith,
+    findPipes,
+    hasPipes,
+    allCommands,
+    noCommands,
+    anyCommands,
+    findCommandIndex,
+    findCommandNames,
+    cmdHasArgs,
+    cmdsHaveArgs,
+    cmdHasAllArgs,
+    cmdsHaveAllArgs,
+    isRecursiveRemoval,
+    cmdHasPrefixArg,
+    extractAllArgs,
+    simplify,
+    getArgs,
+    getAllFlags,
+    getArgsNoFlags,
+    hasFlag,
+    countFlag,
+    hasAnyFlag,
+    hasArg,
+    dropFlagArg,
+    getFlagArg,
+    getValueId,
+    usingProgram,
+    isPipInstall,
+  )
+where
 
 import Control.Monad.Writer (Writer, execWriter, tell)
 import Data.Functor.Identity (runIdentity)
 import Data.List (findIndex, isInfixOf)
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -48,11 +96,22 @@ data Command = Command
   }
   deriving (Eq, Show)
 
-data ParsedShell = ParsedShell
-  { original :: Text.Text,
-    parsed :: ParseResult,
-    presentCommands :: [Command]
-  }
+-- | A shell script together with its ShellCheck parse and the commands found
+-- in that parse. The constructor is not exported, so the three parts always
+-- belong together; 'parseShell' is the only way to build one.
+data ParsedShell = ParsedShell Text.Text ParseResult [Command]
+
+-- | The script text as written in the Dockerfile.
+original :: ParsedShell -> Text.Text
+original (ParsedShell txt _ _) = txt
+
+-- | ShellCheck's parse of 'original'.
+parsed :: ParsedShell -> ParseResult
+parsed (ParsedShell _ result _) = result
+
+-- | The commands found in 'parsed', in order.
+presentCommands :: ParsedShell -> [Command]
+presentCommands (ParsedShell _ _ commands) = commands
 
 instance Show ParsedShell where
   show p = show (presentCommands p)
@@ -137,7 +196,7 @@ hasUnsupportedShebang script =
       )
 
 parseShell :: Text.Text -> ParsedShell
-parseShell txt = ParsedShell {original = txt, parsed = parsedResult, presentCommands = commands}
+parseShell txt = ParsedShell txt parsedResult commands
   where
     parsedResult =
       runIdentity $
@@ -294,7 +353,12 @@ dropFlagArg flagsToDrop Command {name, arguments, flags} = Command name filtered
   where
     idsToDrop =
       Set.fromList
-        [getValueId fId arguments | CmdPart f fId <- flags, f `elem` flagsToDrop, not (hasInlineValue fId)]
+        [ vId
+          | CmdPart f fId <- flags,
+            f `elem` flagsToDrop,
+            not (hasInlineValue fId),
+            Just vId <- [getValueId fId arguments]
+        ]
     hasInlineValue fId = or ["=" `Text.isInfixOf` a | CmdPart a aId <- arguments, aId == fId]
     filteredArgs = [arg | arg@(CmdPart _ aId) <- arguments, not (aId `Set.member` idsToDrop)]
 
@@ -304,11 +368,15 @@ dropFlagArg flagsToDrop Command {name, arguments, flags} = Command name filtered
 getFlagArg :: Text.Text -> Command -> [Text.Text]
 getFlagArg flag Command {arguments, flags} = extractArgs
   where
-    idsToGet = Set.fromList [getValueId fId arguments | CmdPart f fId <- flags, f == flag]
+    idsToGet =
+      Set.fromList
+        [vId | CmdPart f fId <- flags, f == flag, Just vId <- [getValueId fId arguments]]
     extractArgs = [arg | (CmdPart arg aId) <- arguments, aId `Set.member` idsToGet]
 
-getValueId :: Int -> [CmdPart] -> Int
-getValueId fId flags = foldl min (maxBound :: Int) $ filter (> fId) $ map partId flags
+-- | The id of the first part after the part @fId@, if there is one.
+getValueId :: Int -> [CmdPart] -> Maybe Int
+getValueId fId parts =
+  minimum <$> NonEmpty.nonEmpty (filter (> fId) (map partId parts))
 
 -- | Check if a command contains a program call in the Run instruction
 usingProgram :: Text.Text -> ParsedShell -> Bool

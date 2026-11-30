@@ -1,6 +1,11 @@
 module Hadolint.Formatter.Format
   ( OutputFormat (..),
+    ColorMode (..),
+    colorModeFromNoColor,
     Result (..),
+    Outcome (..),
+    errors,
+    checks,
     Text.Megaparsec.Error.errorBundlePretty,
     errorMessage,
     errorMessageLine,
@@ -88,17 +93,44 @@ readMaybeOutputFormat "tty" = Just TTY
 readMaybeOutputFormat _ = Nothing
 
 
+-- | Whether the TTY formatter colours the severities.
+data ColorMode
+  = WithColor
+  | WithoutColor
+  deriving (Eq, Show)
+
+-- | Reads the @--no-color@ switch.
+colorModeFromNoColor :: Bool -> ColorMode
+colorModeFromNoColor True = WithoutColor
+colorModeFromNoColor False = WithColor
+
+
+-- | The outcome of linting one file: either it could not be parsed, or it was
+-- parsed and checked. A file never has both a parse error and failures.
 data Result s e = Result
   { fileName :: Text.Text,
-    errors :: Seq (ParseErrorBundle s e),
-    checks :: Hadolint.Rule.Failures
+    outcome :: Outcome s e
   }
+
+data Outcome s e
+  = ParseFailure (ParseErrorBundle s e)
+  | Linted Hadolint.Rule.Failures
+
+-- | The parse errors of a result: none or one.
+errors :: Result s e -> Seq (ParseErrorBundle s e)
+errors Result {outcome = ParseFailure err} = Seq.singleton err
+errors Result {outcome = Linted _} = Seq.empty
+
+-- | The failures of a result: none if it could not be parsed.
+checks :: Result s e -> Hadolint.Rule.Failures
+checks Result {outcome = ParseFailure _} = Seq.empty
+checks Result {outcome = Linted fails} = fails
 
 toResult :: Text.Text -> Either (ParseErrorBundle s e) Hadolint.Rule.Failures -> Result s e
 toResult file res =
   case res of
-    Left err -> Result file (Seq.singleton err) mempty
-    Right c -> Result file mempty (Seq.unstableSort c)
+    Left err -> Result file (ParseFailure err)
+    Right c -> Result file (Linted (Seq.unstableSort c))
 
 severityText :: Hadolint.Rule.DLSeverity -> Text.Text
 severityText s =

@@ -4,7 +4,7 @@ import Control.Monad (unless, when)
 import qualified Data.ByteString.Lazy.Char8 as BSC
 import Data.Aeson hiding (Result)
 import Hadolint (Configuration (..), OutputFormat (..), write)
-import Hadolint.Formatter.Format (Result (..))
+import Hadolint.Formatter.Format (ColorMode (..), Outcome (..), Result (..))
 import Hadolint.Formatter.TTY (formatCheck)
 import Hadolint.Rule (CheckFailure (..), Failures, RuleCode (..))
 import Language.Docker.Parser
@@ -92,7 +92,7 @@ onBuildRuleCatchesNot ruleCode dockerfile = assertOnBuildChecks dockerfile f
     f = failsWith 0 ruleCode
 
 formatChecksNoColor :: Foldable f => f CheckFailure -> Text.Text
-formatChecksNoColor = Foldl.fold (Foldl.premap (\c -> formatCheck True "line" c <> "\n") Foldl.mconcat)
+formatChecksNoColor = Foldl.fold (Foldl.premap (\c -> formatCheck WithoutColor "line" c <> "\n") Foldl.mconcat)
 
 failsWithSome :: HasCallStack => RuleCode -> Failures -> Assertion
 failsWithSome expectedCode failures =
@@ -143,7 +143,7 @@ assertFormatter ::
   Assertion
 assertFormatter format failures expectation = do
   let results =
-        NonEmpty.fromList [Result "<string>" mempty (Seq.fromList failures)]
+        NonEmpty.fromList [Result "<string>" (Linted (Seq.fromList failures))]
   (cap, _) <- capture
                 (write [] [format] ?noColor (Just "<string>") results)
   cap `shouldBe` expectation
@@ -156,7 +156,7 @@ assertFormatterJson
   Assertion
 assertFormatterJson format failures expectation = do
   let results =
-        NonEmpty.fromList [ Result "<string>" mempty (Seq.fromList failures) ]
+        NonEmpty.fromList [ Result "<string>" (Linted (Seq.fromList failures)) ]
   (cap, _) <- capture
                 (write [] [format] ?noColor (Just "<string>") results)
   decode (BSC.pack cap) `shouldBe` Just expectation
@@ -169,7 +169,7 @@ assertFormatterXML
   Assertion
 assertFormatterXML format failures expectation = do
   let results =
-        NonEmpty.fromList [ Result "<string>" mempty (Seq.fromList failures) ]
+        NonEmpty.fromList [ Result "<string>" (Linted (Seq.fromList failures)) ]
   (cap, _) <- capture
                 (write [] [format] ?noColor (Just "<string>") results)
   dropClock (XML.parseLBS_ XML.def (BSC.pack cap)) `shouldBe` dropClock expectation
