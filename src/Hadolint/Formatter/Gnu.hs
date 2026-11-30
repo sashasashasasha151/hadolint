@@ -9,7 +9,8 @@ where
 
 import Data.Text (Text, pack, unpack)
 import Hadolint.Formatter.Format
-import Hadolint.Rule (CheckFailure (..), RuleCode (..))
+import Hadolint.Finding (Finding (..))
+import Hadolint.Rule (RuleCode (..))
 import System.IO
 import Text.Megaparsec (TraversableStream)
 import Text.Megaparsec.Error
@@ -24,15 +25,15 @@ hWrite handle = mapM_ ( printResult handle )
 printResult ::
   (VisualStream s, TraversableStream s, ShowErrorComponent e) =>
   Handle -> Result s e -> IO ()
-printResult handle (Result filename errors checks) =
-  printErrors handle errors >> printChecks handle filename checks
+printResult handle result@(Result filename _) =
+  printErrors handle (errors result) >> printChecks handle filename (checks result)
 
 printErrors ::
   (VisualStream s, TraversableStream s, ShowErrorComponent e, Foldable f) =>
   Handle -> f (ParseErrorBundle s e) -> IO ()
 printErrors handle = mapM_ ( hPutStrLn handle . unpack . formatError )
 
-printChecks :: (Foldable f) => Handle -> Text -> f CheckFailure -> IO ()
+printChecks :: (Foldable f) => Handle -> Text -> f Finding -> IO ()
 printChecks handle filename = mapM_ ( hPutStrLn handle . unpack . formatCheck filename )
 
 
@@ -49,8 +50,8 @@ formatError err@(ParseErrorBundle e _) =
           )
 
 
-formatCheck :: Text -> CheckFailure -> Text
-formatCheck source (CheckFailure code severity message line) =
+formatCheck :: Text -> Finding -> Text
+formatCheck source (Finding code severity message line) =
   "hadolint:"
     <> source
     <> ":"

@@ -1,9 +1,65 @@
-module Hadolint.Shell where
+module Hadolint.Shell
+  ( -- * Parsed shell scripts
+    ParsedShell,
+    parseShell,
+    original,
+    parsed,
+    presentCommands,
+
+    -- * Commands
+    CmdPart (..),
+    Command (..),
+
+    -- * ShellCheck
+    ShellOpts (..),
+    defaultShellOpts,
+    addVars,
+    setShell,
+    shellcheck,
+    nonPosixShells,
+    shellBasename,
+    hasUnsupportedShebang,
+
+    -- * Queries on scripts
+    findCommandsInResult,
+    extractTokensWith,
+    findPipes,
+    hasPipes,
+    allCommands,
+    noCommands,
+    anyCommands,
+    findCommandIndex,
+    findCommandNames,
+    usingProgram,
+
+    -- * Queries on commands
+    cmdHasArgs,
+    cmdsHaveArgs,
+    cmdHasAllArgs,
+    cmdsHaveAllArgs,
+    cmdHasPrefixArg,
+    isRecursiveRemoval,
+    isPipInstall,
+    extractAllArgs,
+    simplify,
+    getArgs,
+    getAllFlags,
+    getArgsNoFlags,
+    hasFlag,
+    countFlag,
+    hasAnyFlag,
+    hasArg,
+    dropFlagArg,
+    getFlagArg,
+    getValueId,
+  )
+where
 
 import Control.Monad.Writer (Writer, execWriter, tell)
 import Data.Functor.Identity (runIdentity)
 import Data.List (findIndex, isInfixOf)
 import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
+import Data.Semigroup (Min (..))
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -48,11 +104,23 @@ data Command = Command
   }
   deriving (Eq, Show)
 
-data ParsedShell = ParsedShell
-  { original :: Text.Text,
-    parsed :: ParseResult,
-    presentCommands :: [Command]
-  }
+-- | A shell script together with what was derived from it. The constructor
+-- is not exported and the accessors below are plain functions, not record
+-- fields: the only way to get a 'ParsedShell' is 'parseShell', so the parse
+-- result and the commands always belong to the script text.
+data ParsedShell = ParsedShell Text.Text ParseResult [Command]
+
+-- | The script as written in the Dockerfile.
+original :: ParsedShell -> Text.Text
+original (ParsedShell txt _ _) = txt
+
+-- | The ShellCheck parse of 'original'.
+parsed :: ParsedShell -> ParseResult
+parsed (ParsedShell _ ast _) = ast
+
+-- | The commands found in 'parsed'.
+presentCommands :: ParsedShell -> [Command]
+presentCommands (ParsedShell _ _ cmds) = cmds
 
 instance Show ParsedShell where
   show p = show (presentCommands p)
@@ -137,7 +205,7 @@ hasUnsupportedShebang script =
       )
 
 parseShell :: Text.Text -> ParsedShell
-parseShell txt = ParsedShell {original = txt, parsed = parsedResult, presentCommands = commands}
+parseShell txt = ParsedShell txt parsedResult commands
   where
     parsedResult =
       runIdentity $
@@ -293,8 +361,10 @@ dropFlagArg :: [Text.Text] -> Command -> Command
 dropFlagArg flagsToDrop Command {name, arguments, flags} = Command name filteredArgs flags
   where
     idsToDrop =
-      Set.fromList
-        [getValueId fId arguments | CmdPart f fId <- flags, f `elem` flagsToDrop, not (hasInlineValue fId)]
+      Set.fromList $
+        mapMaybe
+          (`getValueId` arguments)
+          [fId | CmdPart f fId <- flags, f `elem` flagsToDrop, not (hasInlineValue fId)]
     hasInlineValue fId = or ["=" `Text.isInfixOf` a | CmdPart a aId <- arguments, aId == fId]
     filteredArgs = [arg | arg@(CmdPart _ aId) <- arguments, not (aId `Set.member` idsToDrop)]
 
@@ -304,11 +374,13 @@ dropFlagArg flagsToDrop Command {name, arguments, flags} = Command name filtered
 getFlagArg :: Text.Text -> Command -> [Text.Text]
 getFlagArg flag Command {arguments, flags} = extractArgs
   where
-    idsToGet = Set.fromList [getValueId fId arguments | CmdPart f fId <- flags, f == flag]
+    idsToGet = Set.fromList $ mapMaybe (`getValueId` arguments) [fId | CmdPart f fId <- flags, f == flag]
     extractArgs = [arg | (CmdPart arg aId) <- arguments, aId `Set.member` idsToGet]
 
-getValueId :: Int -> [CmdPart] -> Int
-getValueId fId flags = foldl min (maxBound :: Int) $ filter (> fId) $ map partId flags
+-- | The id of the argument that follows the flag with the given id, which is
+-- the flag's value if it takes one. 'Nothing' if no argument follows.
+getValueId :: Int -> [CmdPart] -> Maybe Int
+getValueId fId args = getMin <$> foldMap (Just . Min) (filter (> fId) (map partId args))
 
 -- | Check if a command contains a program call in the Run instruction
 usingProgram :: Text.Text -> ParsedShell -> Bool

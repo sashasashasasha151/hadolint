@@ -3,7 +3,7 @@ module Hadolint.Rule.DL3026 (rule) where
 import qualified Data.Maybe as Maybe
 import qualified Data.Set as Set
 import Data.String ( IsString(..) )
-import Data.Text (Text, pack, unpack, drop, dropEnd, isSuffixOf, isPrefixOf)
+import Data.Text (Text, unpack, drop, dropEnd, isSuffixOf, isPrefixOf)
 import Hadolint.Rule
 import Language.Docker.Syntax
 
@@ -47,14 +47,34 @@ rule allowed = customRule check (emptyState Set.empty)
         || isRegistryAllowed "docker.io"
         || isRegistryAllowed "hub.docker.com"
 
-    isRegistryAllowed registry = any (\p -> matchRegistry (unRegistry p) registry) allowed
+    isRegistryAllowed registry = any (`matchRegistry` registry) patterns
+
+    patterns = map (parseRegistryPattern . unRegistry) (Set.toList allowed)
 {-# INLINEABLE rule #-}
 
-matchRegistry :: Text -> Text -> Bool
-matchRegistry allow registry
-  | allow == star = True
-  | star `isPrefixOf` allow = Data.Text.drop 1 allow `isSuffixOf` registry
-  | star `isSuffixOf` allow = Data.Text.dropEnd 1 allow `isPrefixOf` registry
-  | otherwise = registry == allow
-  where
-      star = pack "*"
+-- | An entry of the list of allowed registries. Such an entry is not a
+-- registry name but a pattern, which may have a wildcard at one end.
+data RegistryPattern
+  = -- | @*@
+    AnyRegistry
+  | -- | @*suffix@
+    RegistryEndingWith Text
+  | -- | @prefix*@
+    RegistryStartingWith Text
+  | -- | no wildcard
+    ExactRegistry Text
+
+-- | Reads a pattern as it is written in the configuration. A leading
+-- wildcard takes precedence over a trailing one.
+parseRegistryPattern :: Text -> RegistryPattern
+parseRegistryPattern allow
+  | allow == "*" = AnyRegistry
+  | "*" `isPrefixOf` allow = RegistryEndingWith (Data.Text.drop 1 allow)
+  | "*" `isSuffixOf` allow = RegistryStartingWith (Data.Text.dropEnd 1 allow)
+  | otherwise = ExactRegistry allow
+
+matchRegistry :: RegistryPattern -> Text -> Bool
+matchRegistry AnyRegistry _ = True
+matchRegistry (RegistryEndingWith suffix) registry = suffix `isSuffixOf` registry
+matchRegistry (RegistryStartingWith prefix) registry = prefix `isPrefixOf` registry
+matchRegistry (ExactRegistry allow) registry = registry == allow

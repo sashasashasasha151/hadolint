@@ -1,6 +1,6 @@
 module Hadolint.Rule.DL4001 (rule) where
 
-import qualified Data.IntSet as Set
+import qualified Data.Set as Set
 import Hadolint.Rule
 import qualified Hadolint.Shell as Shell
 import Language.Docker.Syntax (Instruction (..), RunArgs (..))
@@ -27,10 +27,19 @@ dl4001 = customRule check (emptyState Set.empty)
     check _ st _ = st
 {-# INLINEABLE rule #-}
 
-extractCommands :: Shell.ParsedShell -> Set.IntSet
+-- | The tools this rule is about. The rule fires once both were seen.
+data Downloader
+  = Curl
+  | Wget
+  deriving (Eq, Ord)
+
+extractCommands :: Shell.ParsedShell -> Set.Set Downloader
 extractCommands args =
   Set.fromList
-    [ if w == "curl" then 0 else 1
-      | w <- Shell.findCommandNames args,
-        w == "curl" || w == "wget"
+    [ downloader
+      | Just downloader <- map toDownloader (Shell.findCommandNames args)
     ]
+  where
+    toDownloader "curl" = Just Curl
+    toDownloader "wget" = Just Wget
+    toDownloader _ = Nothing

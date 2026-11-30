@@ -12,11 +12,14 @@ import qualified Data.Text as Text
 import qualified Data.Text.Encoding as TextEncoding
 import Hadolint.Formatter.Format
   ( Result (..),
+    checks,
     errorPosition,
     severityText,
-    errorMessage
+    errorMessage,
+    errors
   )
-import Hadolint.Rule (CheckFailure (..), DLSeverity (..), unRuleCode)
+import Hadolint.Finding (Finding (..), Severity (..))
+import Hadolint.Rule (unRuleCode)
 import System.IO
 import Text.Megaparsec (TraversableStream)
 import Text.Megaparsec.Error
@@ -24,11 +27,11 @@ import Text.Megaparsec.Pos (sourceColumn, sourceLine, sourceName, unPos)
 import Text.Megaparsec.Stream (VisualStream)
 
 data JsonFormat s e
-  = JsonCheck Text.Text CheckFailure
+  = JsonCheck Text.Text Finding
   | JsonParseError (ParseErrorBundle s e)
 
 instance (VisualStream s, TraversableStream s, ShowErrorComponent e) => ToJSON (JsonFormat s e) where
-  toJSON (JsonCheck filename CheckFailure {..}) =
+  toJSON (JsonCheck filename Finding {..}) =
     object
       [ "file" .= filename,
         "line" .= line,
@@ -42,7 +45,7 @@ instance (VisualStream s, TraversableStream s, ShowErrorComponent e) => ToJSON (
       [ "file" .= sourceName pos,
         "line" .= unPos (sourceLine pos),
         "column" .= unPos (sourceColumn pos),
-        "level" .= severityText DLErrorC,
+        "level" .= severityText SevError,
         "code" .= ("DL1000" :: Text.Text),
         "message" .= errorMessage err
       ]
@@ -65,8 +68,8 @@ flatten :: Foldable f => f (Result s e) -> Seq (JsonFormat s e)
 flatten = Foldl.fold (Foldl.premap formatResult Foldl.mconcat)
 
 formatResult :: Result s e -> Seq (JsonFormat s e)
-formatResult (Result fileName errors checks) = allMessages
+formatResult result@(Result fileName _) = allMessages
   where
     allMessages = errorMessages <> checkMessages
-    errorMessages = fmap JsonParseError errors
-    checkMessages = fmap (JsonCheck fileName) checks
+    errorMessages = fmap JsonParseError (errors result)
+    checkMessages = fmap (JsonCheck fileName) (checks result)

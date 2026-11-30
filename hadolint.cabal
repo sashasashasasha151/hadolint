@@ -29,6 +29,7 @@ library
     Hadolint.Config.Configfile
     Hadolint.Config.Configuration
     Hadolint.Config.Environment
+    Hadolint.Finding
     Hadolint.Formatter
     Hadolint.Formatter.Checkstyle
     Hadolint.Formatter.Codacy

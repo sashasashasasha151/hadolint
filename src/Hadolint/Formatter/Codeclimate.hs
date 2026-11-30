@@ -13,8 +13,9 @@ import qualified Data.ByteString.Char8 as Char8
 import Data.Sequence (Seq)
 import qualified Data.Text as Text
 import GHC.Generics
-import Hadolint.Formatter.Format (Result (..), errorPosition)
-import Hadolint.Rule (CheckFailure (..), DLSeverity (..), RuleCode (..))
+import Hadolint.Finding (Finding (..), Severity (..))
+import Hadolint.Formatter.Format (Result (..), checks, errorPosition, errors)
+import Hadolint.Rule (RuleCode (..))
 import System.IO
 import Text.Megaparsec (TraversableStream)
 import Text.Megaparsec.Error
@@ -83,15 +84,15 @@ errorToIssue err =
     { checkName = "DL1000",
       description = Text.pack $ errorBundlePretty err,
       location = LocPos (Text.pack $ sourceName pos) Pos {..},
-      impact = severityText DLErrorC
+      impact = severityText SevError
     }
   where
     pos = errorPosition err
     line = unPos (sourceLine pos)
     column = unPos (sourceColumn pos)
 
-checkToIssue :: Text.Text -> Maybe FilePath -> CheckFailure -> Issue
-checkToIssue fileName filePathInReport CheckFailure {..} =
+checkToIssue :: Text.Text -> Maybe FilePath -> Finding -> Issue
+checkToIssue fileName filePathInReport Finding {..} =
   Issue
     { checkName = unRuleCode code,
       description = message,
@@ -101,14 +102,13 @@ checkToIssue fileName filePathInReport CheckFailure {..} =
   where
     reportFileName = if null filePathInReport then fileName else getFilePath filePathInReport
 
-severityText :: DLSeverity -> Text.Text
+severityText :: Severity -> Text.Text
 severityText severity =
   case severity of
-    DLErrorC -> "blocker"
-    DLWarningC -> "major"
-    DLInfoC -> "info"
-    DLStyleC -> "minor"
-    _ -> ""
+    SevError -> "blocker"
+    SevWarning -> "major"
+    SevInfo -> "info"
+    SevStyle -> "minor"
 
 generateFingerprint :: Issue -> Char8.ByteString
 generateFingerprint = B16.encode . SHA1.hashlazy . encode
@@ -121,7 +121,8 @@ issueToFingerprintIssue i =
     }
 
 formatResult :: (VisualStream s, TraversableStream s, ShowErrorComponent e) => Result s e -> Maybe FilePath -> Seq Issue
-formatResult (Result filename errors checks) filePathInReport = (errorToIssue <$> errors) <> (checkToIssue filename filePathInReport <$> checks)
+formatResult result@(Result filename _) filePathInReport =
+  (errorToIssue <$> errors result) <> (checkToIssue filename filePathInReport <$> checks result)
 
 formatGitLabResult ::
   (VisualStream s, TraversableStream s, ShowErrorComponent e) =>

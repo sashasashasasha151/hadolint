@@ -9,7 +9,8 @@ import Colourista
 import qualified Control.Foldl as Foldl
 import qualified Data.Text as Text
 import Hadolint.Formatter.Format
-import Hadolint.Rule (CheckFailure (..), DLSeverity (..), RuleCode (..))
+import Hadolint.Finding (Finding (..), Severity (..))
+import Hadolint.Rule (RuleCode (..))
 import Language.Docker.Syntax
 import System.IO (Handle, hPutStrLn)
 import Text.Megaparsec (TraversableStream)
@@ -19,8 +20,8 @@ import Text.Megaparsec.Stream (VisualStream)
 formatError :: (VisualStream s, TraversableStream s, ShowErrorComponent e) => ParseErrorBundle s e -> String
 formatError err = stripNewlines (errorMessageLine err)
 
-formatCheck :: Bool -> Text.Text -> CheckFailure -> Text.Text
-formatCheck nocolor source CheckFailure {code, severity, line, message} =
+formatCheck :: Bool -> Text.Text -> Finding -> Text.Text
+formatCheck nocolor source Finding {code, severity, line, message} =
   formatPos source line
     <> unRuleCode code
     <> " "
@@ -42,15 +43,15 @@ hWrite ::
   IO ()
 hWrite handle results color = mapM_ writeResult results
   where
-    writeResult Result {fileName, errors, checks} = writeErrors errors >> writeChecks fileName checks
+    writeResult result@Result {fileName} =
+      writeErrors (errors result) >> writeChecks fileName (checks result)
     writeErrors = mapM_ (hPutStrLn handle . formatError)
     writeChecks fileName = mapM_ (hPutStrLn handle . Text.unpack . formatCheck color fileName)
 
-colorizedSeverity :: DLSeverity -> Text.Text
+colorizedSeverity :: Severity -> Text.Text
 colorizedSeverity s =
   case s of
-    DLErrorC -> formatWith [bold, red] $ severityText s
-    DLWarningC -> formatWith [bold, yellow] $ severityText s
-    DLInfoC -> formatWith [green] $ severityText s
-    DLStyleC -> formatWith [cyan] $ severityText s
-    _ -> severityText s
+    SevError -> formatWith [bold, red] $ severityText s
+    SevWarning -> formatWith [bold, yellow] $ severityText s
+    SevInfo -> formatWith [green] $ severityText s
+    SevStyle -> formatWith [cyan] $ severityText s

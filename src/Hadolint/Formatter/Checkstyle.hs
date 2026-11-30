@@ -8,11 +8,14 @@ import qualified Data.Map as Map
 import qualified Data.Text as Text
 import Hadolint.Formatter.Format
   ( Result (..),
+    checks,
     errorBundlePretty,
     errorPosition,
+    errors,
     severityText,
   )
-import Hadolint.Rule (CheckFailure (..), DLSeverity (..), RuleCode (..))
+import Hadolint.Finding (Finding (..), Severity (..))
+import Hadolint.Rule (RuleCode (..))
 import System.IO
 import Text.Megaparsec (TraversableStream)
 import Text.Megaparsec.Error
@@ -33,14 +36,14 @@ errorToNode err =
         Map.fromList
           [ ("line", Text.pack $ show $ unPos $ sourceLine $ errorPosition err),
             ("column", Text.pack $ show $ unPos $ sourceColumn $ errorPosition err),
-            ("severity", severityText DLErrorC),
+            ("severity", severityText SevError),
             ("message", Text.pack $ errorBundlePretty err)
           ],
       elementNodes = []
     }
 
-checkToNode :: CheckFailure -> XML.Node
-checkToNode CheckFailure {..} =
+checkToNode :: Finding -> XML.Node
+checkToNode Finding {..} =
   XML.NodeElement XML.Element
     { elementName = "error",
       elementAttributes =
@@ -57,12 +60,12 @@ checkToNode CheckFailure {..} =
 renderNodes ::
   (VisualStream s, TraversableStream s, ShowErrorComponent e) =>
   Result s e -> [XML.Node]
-renderNodes (Result _ errors checks) =
+renderNodes result =
   if isEmpty then [] else toList ( errorNodes <> checkNodes )
   where
-    errorNodes = fmap errorToNode errors
-    checkNodes = fmap checkToNode checks
-    isEmpty = null checks && null errors
+    errorNodes = fmap errorToNode (errors result)
+    checkNodes = fmap checkToNode (checks result)
+    isEmpty = null (checks result) && null (errors result)
 
 toFile ::
   (VisualStream s, TraversableStream s, ShowErrorComponent e) =>

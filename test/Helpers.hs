@@ -4,7 +4,9 @@ import Control.Monad (unless, when)
 import qualified Data.ByteString.Lazy.Char8 as BSC
 import Data.Aeson hiding (Result)
 import Hadolint (Configuration (..), OutputFormat (..), write)
-import Hadolint.Formatter.Format (Result (..))
+import Data.Maybe (mapMaybe)
+import Hadolint.Finding (fromCheckFailure, sortByLine)
+import Hadolint.Formatter.Format (Outcome (..), Result (..))
 import Hadolint.Formatter.TTY (formatCheck)
 import Hadolint.Rule (CheckFailure (..), Failures, RuleCode (..))
 import Language.Docker.Parser
@@ -92,7 +94,11 @@ onBuildRuleCatchesNot ruleCode dockerfile = assertOnBuildChecks dockerfile f
     f = failsWith 0 ruleCode
 
 formatChecksNoColor :: Foldable f => f CheckFailure -> Text.Text
-formatChecksNoColor = Foldl.fold (Foldl.premap (\c -> formatCheck True "line" c <> "\n") Foldl.mconcat)
+formatChecksNoColor = Foldl.fold (Foldl.premap (\c -> format c <> "\n") Foldl.mconcat)
+  where
+    -- A failure of a rule that is off by default is not a finding and has no
+    -- report format; it is shown as the value it is.
+    format c = maybe (Text.pack (show c)) (formatCheck True "line") (fromCheckFailure c)
 
 failsWithSome :: HasCallStack => RuleCode -> Failures -> Assertion
 failsWithSome expectedCode failures =
@@ -143,7 +149,7 @@ assertFormatter ::
   Assertion
 assertFormatter format failures expectation = do
   let results =
-        NonEmpty.fromList [Result "<string>" mempty (Seq.fromList failures)]
+        NonEmpty.fromList [Result "<string>" (Linted (sortByLine (Seq.fromList (mapMaybe fromCheckFailure failures))))]
   (cap, _) <- capture
                 (write [] [format] ?noColor (Just "<string>") results)
   cap `shouldBe` expectation
@@ -156,7 +162,7 @@ assertFormatterJson
   Assertion
 assertFormatterJson format failures expectation = do
   let results =
-        NonEmpty.fromList [ Result "<string>" mempty (Seq.fromList failures) ]
+        NonEmpty.fromList [ Result "<string>" (Linted (sortByLine (Seq.fromList (mapMaybe fromCheckFailure failures)))) ]
   (cap, _) <- capture
                 (write [] [format] ?noColor (Just "<string>") results)
   decode (BSC.pack cap) `shouldBe` Just expectation
@@ -169,7 +175,7 @@ assertFormatterXML
   Assertion
 assertFormatterXML format failures expectation = do
   let results =
-        NonEmpty.fromList [ Result "<string>" mempty (Seq.fromList failures) ]
+        NonEmpty.fromList [ Result "<string>" (Linted (sortByLine (Seq.fromList (mapMaybe fromCheckFailure failures)))) ]
   (cap, _) <- capture
                 (write [] [format] ?noColor (Just "<string>") results)
   dropClock (XML.parseLBS_ XML.def (BSC.pack cap)) `shouldBe` dropClock expectation

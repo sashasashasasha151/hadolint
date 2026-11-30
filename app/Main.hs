@@ -8,7 +8,7 @@ import Prettyprinter
 import qualified Data.List.NonEmpty as NonEmpty
 import qualified Data.Sequence as Seq
 import qualified Hadolint
-import qualified Hadolint.Rule as Rule
+import qualified Hadolint.Finding as Finding
 import Options.Applicative
   ( execParser,
     fullDesc,
@@ -23,10 +23,13 @@ import System.IO (hPrint, stderr)
 
 
 noFailure :: Hadolint.Result s e -> DLSeverity -> Bool
-noFailure (Hadolint.Result _ Seq.Empty Seq.Empty) _ = True
-noFailure (Hadolint.Result _ Seq.Empty fails) cutoff =
-  Seq.null (Seq.filter (\f -> Rule.severity f <= cutoff) fails)
-noFailure _ _ = False
+noFailure (Hadolint.Result _ (Hadolint.Linted fails)) cutoff =
+  Seq.null
+    ( Seq.filter
+        (\f -> Finding.toDLSeverity (Finding.severity f) <= cutoff)
+        (Finding.inLineOrder fails)
+    )
+noFailure (Hadolint.Result _ (Hadolint.ParseFailed _)) _ = False
 
 exitProgram ::
   Foldable f =>
@@ -41,12 +44,12 @@ exitProgram conf res
   | otherwise = exitFailure
 
 runLint ::
+  NonEmpty.NonEmpty Hadolint.DockerfileSource ->
   CommandlineConfig ->
   Configuration ->
   IO ()
-runLint cmd conf = do
-  let files = NonEmpty.fromList $ dockerfiles cmd
-      filePathInReport = filePathInReportOption cmd
+runLint files cmd conf = do
+  let filePathInReport = filePathInReportOption cmd
       destinations = output cmd
   res <- Hadolint.lintIO conf files
   write destinations (formats conf) (noColor conf) filePathInReport res
@@ -55,9 +58,10 @@ runLint cmd conf = do
 execute :: CommandlineConfig -> Configuration -> IO ()
 execute CommandlineConfig {showVersion = True} _ =
   putStrLn Hadolint.getVersion >> exitSuccess
-execute CommandlineConfig {dockerfiles = []} _ =
-  putStrLn "Please provide a Dockerfile" >> exitFailure
-execute cmd config = runLint cmd config
+execute cmd config =
+  case NonEmpty.nonEmpty (dockerfiles cmd) of
+    Nothing -> putStrLn "Please provide a Dockerfile" >> exitFailure
+    Just files -> runLint files cmd config
 
 
 main :: IO ()

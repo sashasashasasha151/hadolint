@@ -9,14 +9,13 @@ import Data.Sequence (Seq)
 import qualified Data.Text as Text
 import Hadolint.Formatter.Format
   ( Result (..),
+    checks,
     errorPosition,
-    errorMessage
+    errorMessage,
+    errors
   )
-import Hadolint.Rule
-  ( CheckFailure (..),
-    DLSeverity (..),
-    unRuleCode
-  )
+import Hadolint.Finding (Finding (..), Severity (..))
+import Hadolint.Rule (unRuleCode)
 import System.IO
 import Text.Megaparsec (TraversableStream)
 import Text.Megaparsec.Error
@@ -29,13 +28,13 @@ import Text.Megaparsec.Stream (VisualStream)
 
 
 data SonarQubeFormat s e
-  = SonarQubeCheck Text.Text CheckFailure
+  = SonarQubeCheck Text.Text Finding
   | SonarQubeError Text.Text (ParseErrorBundle s e)
 
 instance (VisualStream s,
   TraversableStream s,
   ShowErrorComponent e) => ToJSON (SonarQubeFormat s e) where
-  toJSON (SonarQubeCheck filename CheckFailure {..}) =
+  toJSON (SonarQubeCheck filename Finding {..}) =
     object
       [ "engineId" .= Text.pack "Hadolint",
         "ruleId" .= unRuleCode code,
@@ -76,11 +75,11 @@ instance (VisualStream s,
 
 
 formatResult :: Maybe FilePath -> Result s e -> Seq (SonarQubeFormat s e)
-formatResult filePathInReport (Result filename errors checks) = allMessages
+formatResult filePathInReport result@(Result filename _) = allMessages
   where
     allMessages = errorMessages <> checkMessages
-    errorMessages = fmap (SonarQubeError filepath) errors
-    checkMessages = fmap (SonarQubeCheck filepath) checks
+    errorMessages = fmap (SonarQubeError filepath) (errors result)
+    checkMessages = fmap (SonarQubeCheck filepath) (checks result)
     filepath = if null filePathInReport then filename else getFilePath filePathInReport
 
 hWrite ::
@@ -95,15 +94,17 @@ hWrite handle results filePathInReport =
   where
     flattened = Foldl.fold (Foldl.premap (formatResult filePathInReport) Foldl.mconcat) results
 
-toType :: DLSeverity -> Text.Text
-toType DLErrorC = "BUG"
-toType _ = "CODE_SMELL"
+toType :: Severity -> Text.Text
+toType SevError = "BUG"
+toType SevWarning = "CODE_SMELL"
+toType SevInfo = "CODE_SMELL"
+toType SevStyle = "CODE_SMELL"
 
-toSeverity :: DLSeverity -> Text.Text
-toSeverity DLErrorC = "CRITICAL"
-toSeverity DLWarningC = "MAJOR"
-toSeverity DLInfoC = "MINOR"
-toSeverity _ = "INFO"
+toSeverity :: Severity -> Text.Text
+toSeverity SevError = "CRITICAL"
+toSeverity SevWarning = "MAJOR"
+toSeverity SevInfo = "MINOR"
+toSeverity SevStyle = "INFO"
 
 getFilePath :: Maybe FilePath -> Text.Text
 getFilePath Nothing = ""

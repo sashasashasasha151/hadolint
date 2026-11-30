@@ -10,16 +10,15 @@ import qualified Data.Text as Text
 import Hadolint.Formatter.Format
   ( Result (..),
     errorMessage,
+    checks,
     errorPosition,
+    errors,
   )
 import Hadolint.Meta
   ( getShortVersion,
   )
-import Hadolint.Rule
-  ( CheckFailure (..),
-    DLSeverity (..),
-    unRuleCode,
-  )
+import Hadolint.Finding (Finding (..), Severity (..))
+import Hadolint.Rule (unRuleCode)
 import System.IO
 import Text.Megaparsec (TraversableStream)
 import Text.Megaparsec.Error
@@ -32,7 +31,7 @@ import Text.Megaparsec.Pos
 import Text.Megaparsec.Stream (VisualStream)
 
 data SarifFormat s e
-  = SarifCheck Text.Text CheckFailure
+  = SarifCheck Text.Text Finding
   | SarifError (ParseErrorBundle s e)
 
 instance
@@ -42,7 +41,7 @@ instance
   ) =>
   ToJSON (SarifFormat s e)
   where
-  toJSON (SarifCheck filename CheckFailure {..}) =
+  toJSON (SarifCheck filename Finding {..}) =
     object
       [ "ruleId" .= unRuleCode code,
         "level" .= toSeverity severity,
@@ -108,11 +107,11 @@ instance
       column = unPos $ sourceColumn pos
 
 formatResult :: Result s e -> Seq (SarifFormat s e)
-formatResult (Result filename errors checks) = allMessages
+formatResult result@(Result filename _) = allMessages
   where
     allMessages = errorMessages <> checkMessages
-    checkMessages = fmap (SarifCheck filename) checks
-    errorMessages = fmap SarifError errors
+    checkMessages = fmap (SarifCheck filename) (checks result)
+    errorMessages = fmap SarifError (errors result)
 
 hWrite ::
   ( VisualStream s,
@@ -157,7 +156,8 @@ hWrite handle results =
 -- | SARIF only specifies three severities "error", "warning" and "note"
 -- We pack our "info" and "style" severities together into the "note" severity
 -- here.
-toSeverity :: DLSeverity -> Text.Text
-toSeverity DLErrorC = "error"
-toSeverity DLWarningC = "warning"
-toSeverity _ = "note"
+toSeverity :: Severity -> Text.Text
+toSeverity SevError = "error"
+toSeverity SevWarning = "warning"
+toSeverity SevInfo = "note"
+toSeverity SevStyle = "note"

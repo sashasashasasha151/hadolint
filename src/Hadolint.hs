@@ -1,6 +1,7 @@
 module Hadolint
   (
     module Hadolint.Config,
+    module Hadolint.Finding,
     module Hadolint.Formatter,
     module Hadolint.Lint,
     module Hadolint.Meta,
@@ -15,6 +16,17 @@ module Hadolint
 where
 
 import Hadolint.Config
+import Hadolint.Finding
+  ( Finding,
+    Findings,
+    SortedFindings,
+    Severity (..),
+    inLineOrder,
+    sortByLine,
+    fromCheckFailure,
+    fromDLSeverity,
+    toDLSeverity,
+  )
 import Hadolint.Formatter
 import Hadolint.Lint
 import Hadolint.Meta
