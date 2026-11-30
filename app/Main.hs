@@ -2,7 +2,13 @@ module Main where
 
 import Control.Monad (when)
 import Data.Default
-import Hadolint (OutputFormat (..), write, DLSeverity (..))
+import Hadolint
+  ( DLSeverity (..),
+    DockerfileSource,
+    OutputFormat (..),
+    colorModeFromNoColor,
+    write,
+  )
 import Hadolint.Config
 import Prettyprinter
 import qualified Data.List.NonEmpty as NonEmpty
@@ -42,22 +48,24 @@ exitProgram conf res
 
 runLint ::
   CommandlineConfig ->
+  NonEmpty.NonEmpty DockerfileSource ->
   Configuration ->
   IO ()
-runLint cmd conf = do
-  let files = NonEmpty.fromList $ dockerfiles cmd
-      filePathInReport = filePathInReportOption cmd
+runLint cmd files conf = do
+  let filePathInReport = filePathInReportOption cmd
       destinations = output cmd
+      colorMode = colorModeFromNoColor (noColor conf)
   res <- Hadolint.lintIO conf files
-  write destinations (formats conf) (noColor conf) filePathInReport res
+  write destinations (formats conf) colorMode filePathInReport res
   exitProgram conf res
 
 execute :: CommandlineConfig -> Configuration -> IO ()
 execute CommandlineConfig {showVersion = True} _ =
   putStrLn Hadolint.getVersion >> exitSuccess
-execute CommandlineConfig {dockerfiles = []} _ =
-  putStrLn "Please provide a Dockerfile" >> exitFailure
-execute cmd config = runLint cmd config
+execute cmd config =
+  case NonEmpty.nonEmpty (dockerfiles cmd) of
+    Nothing -> putStrLn "Please provide a Dockerfile" >> exitFailure
+    Just files -> runLint cmd files config
 
 
 main :: IO ()

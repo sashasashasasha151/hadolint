@@ -69,7 +69,7 @@ spec = do
         checkCommandline ["Dockerfile"] $ CommandlineConfig
                                 False
                                 Nothing
-                                ["Dockerfile"]
+                                [DockerfilePath "Dockerfile"]
                                 Nothing
                                 []
                                 mempty
@@ -78,7 +78,7 @@ spec = do
         checkCommandline ["Dockerfile1", "Dockerfile2"] $ CommandlineConfig
                                 False
                                 Nothing
-                                ["Dockerfile1", "Dockerfile2"]
+                                [DockerfilePath "Dockerfile1", DockerfilePath "Dockerfile2"]
                                 Nothing
                                 []
                                 mempty
@@ -103,7 +103,7 @@ spec = do
               Nothing
               []
               Nothing
-              ["report.log"]
+              [OutputFile "report.log"]
               mempty
           )
 
@@ -115,7 +115,7 @@ spec = do
               Nothing
               []
               Nothing
-              ["report.log"]
+              [OutputFile "report.log"]
               mempty
           )
 
@@ -127,7 +127,7 @@ spec = do
               Nothing
               []
               Nothing
-              ["report.log", "other-report.log"]
+              [OutputFile "report.log", OutputFile "other-report.log"]
               mempty
           )
 

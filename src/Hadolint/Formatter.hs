@@ -1,7 +1,11 @@
 module Hadolint.Formatter
   ( OutputFormat (..),
+    OutputDestination (..),
+    ColorMode (..),
     Result (..),
     write,
+    colorModeFromNoColor,
+    readOutputDestination,
     readMaybeOutputFormat,
   )
 where
@@ -24,11 +28,11 @@ import System.IO
 hWrite :: Foldable f =>
   Handle ->
   OutputFormat ->
-  Bool ->
+  ColorMode ->
   Maybe FilePath ->
   f (Result Text DockerfileError) ->
   IO ()
-hWrite handle format nocolor filePathInReport allResults =
+hWrite handle format colorMode filePathInReport allResults =
   case format of
     Checkstyle -> FormatCheckstyle.hWrite handle allResults filePathInReport
     Codacy -> FormatCodacy.hWrite handle allResults
@@ -39,26 +43,32 @@ hWrite handle format nocolor filePathInReport allResults =
     Json -> FormatJson.hWrite handle allResults
     Sarif -> FormatSarif.hWrite handle allResults
     SonarQube -> FormatSonarQube.hWrite handle allResults filePathInReport
-    TTY -> FormatTTY.hWrite handle allResults nocolor
+    TTY -> FormatTTY.hWrite handle allResults colorMode
 
 
 write :: Foldable f =>
-  [FilePath] ->
+  [OutputDestination] ->
   [OutputFormat] ->
-  Bool ->
+  ColorMode ->
   Maybe FilePath ->
   f (Result Text DockerfileError) ->
   IO ()
-write paths formats nocolor filePathInReport allResults =
-  mapM_ writePath ziplist
+write destinations formats colorMode filePathInReport allResults =
+  mapM_ writeTo ziplist
   where
-    ziplist = zipWithDef "-" TTY paths formats
-    writePath ( p, f ) =
-      if p == "-" then hWrite stdout f nocolor filePathInReport allResults
-      else withFile p WriteMode (\h -> hWrite h f nocolor filePathInReport allResults)
+    ziplist = zipWithDef StandardOutput TTY destinations formats
+    writeTo ( StandardOutput, f ) =
+      hWrite stdout f colorMode filePathInReport allResults
+    writeTo ( OutputFile p, f ) =
+      withFile p WriteMode (\h -> hWrite h f colorMode filePathInReport allResults)
 
 
-zipWithDef :: FilePath -> OutputFormat -> [FilePath] -> [OutputFormat] -> [(FilePath, OutputFormat)]
+zipWithDef ::
+  OutputDestination ->
+  OutputFormat ->
+  [OutputDestination] ->
+  [OutputFormat] ->
+  [(OutputDestination, OutputFormat)]
 zipWithDef defP defF []     []     = [(defP, defF)]
 zipWithDef defP _    []     [f]    = [(defP, f)]
 zipWithDef _    defF [p]    []     = [(p, defF)]

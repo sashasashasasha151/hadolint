@@ -1,6 +1,10 @@
 module Hadolint.Formatter.Format
   ( OutputFormat (..),
+    OutputDestination (..),
+    ColorMode (..),
     Result (..),
+    colorModeFromNoColor,
+    readOutputDestination,
     Text.Megaparsec.Error.errorBundlePretty,
     errorMessage,
     errorMessageLine,
@@ -86,6 +90,39 @@ readMaybeOutputFormat "sarif" = Just Sarif
 readMaybeOutputFormat "sonarqube" = Just SonarQube
 readMaybeOutputFormat "tty" = Just TTY
 readMaybeOutputFormat _ = Nothing
+
+
+-- | Where a report is written to.
+--
+-- On the command line the destination @-@ stands for standard output. That
+-- convention is resolved once, by 'readOutputDestination'; from there on
+-- standard output is its own case and cannot be opened as a file named @-@.
+data OutputDestination
+  = StandardOutput
+  | OutputFile FilePath
+  deriving (Eq, Show)
+
+-- | Reads a destination as given by the user: @-@ is standard output,
+-- everything else is the path of the file to write.
+readOutputDestination :: String -> OutputDestination
+readOutputDestination "-" = StandardOutput
+readOutputDestination path = OutputFile path
+
+-- | Whether a formatter may use terminal colors.
+--
+-- The configuration knows this as the flag @no-color@, whose 'True' means
+-- "without colors". A bare 'Bool' travelling to the formatters does not say
+-- which way round it is, so the flag is converted once, with
+-- 'colorModeFromNoColor', and the formatters receive the answer itself.
+data ColorMode
+  = Color
+  | NoColor
+  deriving (Eq, Show)
+
+-- | Interprets the value of the @no-color@ setting.
+colorModeFromNoColor :: Bool -> ColorMode
+colorModeFromNoColor True = NoColor
+colorModeFromNoColor False = Color
 
 
 data Result s e = Result

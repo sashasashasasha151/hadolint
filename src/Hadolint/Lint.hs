@@ -2,6 +2,9 @@ module Hadolint.Lint
   ( lintIO,
     lint,
     analyze,
+    DockerfileSource (..),
+    readDockerfileSource,
+    dockerfileSourceName,
     TrustedRegistry,
   )
 where
@@ -23,38 +26,62 @@ import qualified Language.Docker as Docker
 type TrustedRegistry = Text
 
 
+-- | Where the text of a Dockerfile comes from.
+--
+-- On the command line the file name @-@ stands for standard input. That
+-- convention is resolved once, by 'readDockerfileSource'; from there on
+-- standard input is its own case and cannot be mistaken for a file path.
+data DockerfileSource
+  = StandardInput
+  | DockerfilePath FilePath
+  deriving (Eq, Show)
+
+-- | Reads a source as given by the user: @-@ is standard input, everything
+-- else is the path of a Dockerfile.
+readDockerfileSource :: String -> DockerfileSource
+readDockerfileSource "-" = StandardInput
+readDockerfileSource path = DockerfilePath path
+
+-- | The name under which a source appears in reports.
+dockerfileSourceName :: DockerfileSource -> Text
+dockerfileSourceName StandardInput = Text.pack "-"
+dockerfileSourceName (DockerfilePath path) = Text.pack path
+
+
 -- | Performs the process of parsing the dockerfile and analyzing it with all
 -- the applicable rules, depending on the list of ignored rules.
+--
+-- There is one result for each source, in the same order.
 lintIO ::
   Configuration ->
-  NonEmpty.NonEmpty FilePath ->
+  NonEmpty.NonEmpty DockerfileSource ->
   IO (NonEmpty.NonEmpty (Format.Result Text DockerfileError))
 lintIO config dFiles = do
-  parsedFiles <- mapM parseFile (NonEmpty.toList dFiles)
-  return $ NonEmpty.fromList (lint config parsedFiles)
+  parsedFiles <- mapM parseFile dFiles
+  return $ lint config parsedFiles
   where
-    parseFile :: String -> IO (Text, Either Error Dockerfile)
-    parseFile "-" = do
-      res <- Docker.parseStdin
-      return (Text.pack "-", res)
-    parseFile s = do
-      res <- Docker.parseFile s
-      return (Text.pack s, res)
+    parseFile :: DockerfileSource -> IO (Text, Either Error Dockerfile)
+    parseFile source = do
+      res <- case source of
+        StandardInput -> Docker.parseStdin
+        DockerfilePath path -> Docker.parseFile path
+      return (dockerfileSourceName source, res)
 
+-- | Analyzes every parsed Dockerfile. The container is kept as it is, so a
+-- non-empty collection of inputs gives a non-empty collection of results.
 lint ::
+  Traversable t =>
   Configuration ->
-  [(Text, Either Error Dockerfile)] ->
-  [Format.Result Text DockerfileError]
+  t (Text, Either Error Dockerfile) ->
+  t (Format.Result Text DockerfileError)
 lint config parsedFiles = gather results `Parallel.using` parallelRun
   where
     gather = fmap (uncurry Format.toResult)
     results =
-      [ ( name,
-          fmap (analyze config) parseResult
-        )
-        | (name, parseResult) <- parsedFiles
-      ]
-    parallelRun = Parallel.parList Parallel.rseq
+      fmap
+        (\(name, parseResult) -> (name, fmap (analyze config) parseResult))
+        parsedFiles
+    parallelRun = Parallel.parTraversable Parallel.rseq
 
 analyze :: Configuration -> Dockerfile -> Failures
 analyze config dockerfile = fixer process

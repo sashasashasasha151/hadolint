@@ -19,14 +19,14 @@ import Text.Megaparsec.Stream (VisualStream)
 formatError :: (VisualStream s, TraversableStream s, ShowErrorComponent e) => ParseErrorBundle s e -> String
 formatError err = stripNewlines (errorMessageLine err)
 
-formatCheck :: Bool -> Text.Text -> CheckFailure -> Text.Text
-formatCheck nocolor source CheckFailure {code, severity, line, message} =
+formatCheck :: ColorMode -> Text.Text -> CheckFailure -> Text.Text
+formatCheck colorMode source CheckFailure {code, severity, line, message} =
   formatPos source line
     <> unRuleCode code
     <> " "
-    <> ( if nocolor
-           then severityText severity
-           else colorizedSeverity severity
+    <> ( case colorMode of
+           NoColor -> severityText severity
+           Color -> colorizedSeverity severity
        )
     <> ": "
     <> message
@@ -38,13 +38,13 @@ hWrite ::
   (VisualStream s, TraversableStream s, ShowErrorComponent e, Foldl.Foldable f) =>
   Handle ->
   f (Result s e) ->
-  Bool ->
+  ColorMode ->
   IO ()
-hWrite handle results color = mapM_ writeResult results
+hWrite handle results colorMode = mapM_ writeResult results
   where
     writeResult Result {fileName, errors, checks} = writeErrors errors >> writeChecks fileName checks
     writeErrors = mapM_ (hPutStrLn handle . formatError)
-    writeChecks fileName = mapM_ (hPutStrLn handle . Text.unpack . formatCheck color fileName)
+    writeChecks fileName = mapM_ (hPutStrLn handle . Text.unpack . formatCheck colorMode fileName)
 
 colorizedSeverity :: DLSeverity -> Text.Text
 colorizedSeverity s =

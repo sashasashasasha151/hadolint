@@ -35,16 +35,30 @@ import ShellCheck.Checker (checkScript)
 import ShellCheck.Interface
 import ShellCheck.Parser qualified
 
+-- | A word of a command, as it was written (e.g. @-rf@, @--name=x@, @foo@),
+-- and the id of the token it came from.
 data CmdPart = CmdPart
   { arg :: Text,
     partId :: Int
   }
   deriving (Eq, Show)
 
+-- | A flag found in one of the words of a command: its normalised name,
+-- without dashes and without an inline value (@-rf@ gives the flags @r@ and
+-- @f@, @--name=x@ gives @name@), and the id of the word it was found in.
+--
+-- Flags are a different type than the words they are derived from, so that a
+-- flag name is not looked up among the raw words or the other way round.
+data CmdFlag = CmdFlag
+  { flagName :: Text,
+    flagPartId :: Int
+  }
+  deriving (Eq, Show)
+
 data Command = Command
   { name :: Text.Text,
     arguments :: [CmdPart],
-    flags :: [CmdPart]
+    flags :: [CmdFlag]
   }
   deriving (Eq, Show)
 
@@ -263,28 +277,28 @@ simplify token =
 getArgs :: Command -> [Text.Text]
 getArgs cmd = map arg (arguments cmd)
 
-getAllFlags :: [CmdPart] -> [CmdPart]
+getAllFlags :: [CmdPart] -> [CmdFlag]
 getAllFlags = concatMap flag
   where
     flag (CmdPart arg pId)
       | arg == "--" || arg == "-" = []
-      | "--" `Text.isPrefixOf` arg = [CmdPart (Text.drop 2 . Text.takeWhile (/= '=') $ arg) pId]
-      | "-" `Text.isPrefixOf` arg = map (`CmdPart` pId) (Text.chunksOf 1 (Text.tail arg))
+      | "--" `Text.isPrefixOf` arg = [CmdFlag (Text.drop 2 . Text.takeWhile (/= '=') $ arg) pId]
+      | "-" `Text.isPrefixOf` arg = map (`CmdFlag` pId) (Text.chunksOf 1 (Text.tail arg))
       | otherwise = []
 
 getArgsNoFlags :: Command -> [Text.Text]
 getArgsNoFlags args = map arg $ filter (notAFlagId . partId) (arguments args)
   where
-    notAFlagId pId = pId `notElem` map partId (flags args)
+    notAFlagId pId = pId `notElem` map flagPartId (flags args)
 
 hasFlag :: Text.Text -> Command -> Bool
 hasFlag flag cmd = countFlag flag cmd > 0
 
 countFlag :: Text.Text -> Command -> Int
-countFlag flag Command {flags} = length [f | CmdPart f _ <- flags, f == flag]
+countFlag flag Command {flags} = length [f | CmdFlag f _ <- flags, f == flag]
 
 hasAnyFlag :: [Text.Text] -> Command -> Bool
-hasAnyFlag fs Command {flags} = not $ null [f | CmdPart f _ <- flags, f `elem` fs]
+hasAnyFlag fs Command {flags} = not $ null [f | CmdFlag f _ <- flags, f `elem` fs]
 
 hasArg :: Text.Text -> Command -> Bool
 hasArg arg Command {arguments} = not $ null [a | CmdPart a _ <- arguments, a == arg]
@@ -294,7 +308,12 @@ dropFlagArg flagsToDrop Command {name, arguments, flags} = Command name filtered
   where
     idsToDrop =
       Set.fromList
-        [getValueId fId arguments | CmdPart f fId <- flags, f `elem` flagsToDrop, not (hasInlineValue fId)]
+        [ valueId
+          | CmdFlag f fId <- flags,
+            f `elem` flagsToDrop,
+            not (hasInlineValue fId),
+            Just valueId <- [getValueId fId arguments]
+        ]
     hasInlineValue fId = or ["=" `Text.isInfixOf` a | CmdPart a aId <- arguments, aId == fId]
     filteredArgs = [arg | arg@(CmdPart _ aId) <- arguments, not (aId `Set.member` idsToDrop)]
 
@@ -304,11 +323,23 @@ dropFlagArg flagsToDrop Command {name, arguments, flags} = Command name filtered
 getFlagArg :: Text.Text -> Command -> [Text.Text]
 getFlagArg flag Command {arguments, flags} = extractArgs
   where
-    idsToGet = Set.fromList [getValueId fId arguments | CmdPart f fId <- flags, f == flag]
+    idsToGet =
+      Set.fromList
+        [ valueId
+          | CmdFlag f fId <- flags,
+            f == flag,
+            Just valueId <- [getValueId fId arguments]
+        ]
     extractArgs = [arg | (CmdPart arg aId) <- arguments, aId `Set.member` idsToGet]
 
-getValueId :: Int -> [CmdPart] -> Int
-getValueId fId flags = foldl min (maxBound :: Int) $ filter (> fId) $ map partId flags
+-- | The id of the argument that follows the flag with the given id, i.e. the
+-- argument that would be the flag's value. 'Nothing' if the flag is the last
+-- word of the command, so that "no value" cannot be mistaken for an id.
+getValueId :: Int -> [CmdPart] -> Maybe Int
+getValueId fId args =
+  case filter (> fId) $ map partId args of
+    [] -> Nothing
+    i : is -> Just (foldl min i is)
 
 -- | Check if a command contains a program call in the Run instruction
 usingProgram :: Text.Text -> ParsedShell -> Bool

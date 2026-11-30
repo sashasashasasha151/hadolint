@@ -10,7 +10,12 @@ import qualified Data.Map as Map
 import qualified Data.Set as Set
 import Data.String (IsString (fromString))
 import Data.Text (Text, pack, unpack, breakOn, drop)
-import Hadolint.Formatter.Format (readMaybeOutputFormat)
+import Hadolint.Formatter.Format
+  ( OutputDestination,
+    readMaybeOutputFormat,
+    readOutputDestination,
+  )
+import Hadolint.Lint (DockerfileSource, readDockerfileSource)
 import Hadolint.Config.Configuration
 import Hadolint.Rule
   ( LabelName,
@@ -42,9 +47,9 @@ data CommandlineConfig =
   CommandlineConfig
     { showVersion :: Bool,
       configFile :: Maybe FilePath,
-      dockerfiles :: [String],
+      dockerfiles :: [DockerfileSource],
       filePathInReportOption :: Maybe FilePath,
-      output :: [FilePath],
+      output :: [OutputDestination],
       configuration :: PartialConfiguration
     }
   deriving (Eq, Show)
@@ -69,7 +74,12 @@ parseCommandline =
             )
         )
 
-    parseFiles = many (argument str (metavar "DOCKERFILE..." <> action "file"))
+    parseFiles =
+      many
+        ( argument
+            (readDockerfileSource <$> str)
+            (metavar "DOCKERFILE..." <> action "file")
+        )
 
     parseFilePathInReportOption =
       optional
@@ -86,7 +96,8 @@ parseCommandline =
 
     parseOutput =
       many
-        ( strOption
+        ( option
+            (readOutputDestination <$> str)
             ( short 'o'
                 <> long "output"
                 <> metavar "OUTPUT"
